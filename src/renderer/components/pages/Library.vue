@@ -926,13 +926,18 @@ const {
                 v-for="dir in libraryDirectories"
                 :key="dir"
                 :model-value="selectedLibraryPaths.includes(dir)"
-                class="truncate"
+                :title="dir"
                 @select="keepMenuOpen"
                 @update:model-value="
                   libraryPath = toggleFilterValue(libraryPath, dir)
                 "
               >
-                <span class="truncate" :title="dir">{{ dir }}</span>
+                <span class="flex min-w-0 flex-col">
+                  <span class="truncate">{{ libraryPathLabel(dir) }}</span>
+                  <span class="text-muted-foreground truncate text-xs">
+                    {{ dir }}
+                  </span>
+                </span>
               </DropdownMenuCheckboxItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>읽음 상태</DropdownMenuLabel>
