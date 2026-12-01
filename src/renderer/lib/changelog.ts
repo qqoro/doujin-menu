@@ -15,6 +15,19 @@ export interface Changelog {
  */
 export const changelogData: Changelog[] = [
   {
+    version: "1.30.1",
+    changes: [
+      {
+        type: "feature",
+        title: "✨ 기능 개선",
+        items: [
+          "필터 메뉴의 라이브러리 폴더가 긴 경로에 가려지지 않고 폴더 이름 위주로 표시됩니다.",
+          "이름이 같은 폴더도 구분할 수 있도록 전체 경로를 작은 글씨로 함께 보여줍니다.",
+        ],
+      },
+    ],
+  },
+  {
     version: "1.30.0",
     changes: [
       {
