@@ -345,6 +345,8 @@ async function deleteBooksInFolder(folderPath: string) {
         }
       }
     }
+
+    await trx("LibraryFolderScan").where("path", folderPath).del();
   });
 }
 

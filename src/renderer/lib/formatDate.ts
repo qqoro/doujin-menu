@@ -19,3 +19,19 @@ export function formatPublishDate(
 
   return `${year}.${month}.${day}`;
 }
+
+const SQLITE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+
+/**
+ * DB 날짜 문자열을 Date로 읽는다.
+ * SQLite `CURRENT_TIMESTAMP`(`db.fn.now()`)는 시간대 표시 없는 UTC
+ * (`2026-12-03 01:00:00`)라서 `new Date()`에 그대로 넘기면 로컬 시간으로 읽혀
+ * 한국에서는 9시간 이르게 보인다.
+ */
+export function parseDbDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const d = SQLITE_DATETIME.test(value)
+    ? new Date(`${value.replace(" ", "T")}Z`)
+    : new Date(value);
+  return isNaN(d.getTime()) ? null : d;
+}

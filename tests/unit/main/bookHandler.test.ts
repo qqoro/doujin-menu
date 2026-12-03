@@ -455,6 +455,7 @@ import {
   handleGetNextBook,
   handleGetPrevBook,
   handleCheckBooksExistByHitomiIds,
+  handleGetLibraryFolderStats,
   handleSetBookRating,
 } from "../../../src/main/handlers/bookHandler.js";
 import { store as configStore } from "../../../src/main/handlers/configHandler.js";
@@ -1208,6 +1209,27 @@ describe("handleGetBooks - 통합 테스트", () => {
       expect(ids).toEqual([bookMulti.id, bookMid.id]);
     });
 
+    it("sortBy=groups, sortOrder=asc → 그룹명 오름차순, 그룹 없는 책이 앞", async () => {
+      const alpha = await seedGroup(db, "alpha");
+      const beta = await seedGroup(db, "beta");
+      // id 순서와 그룹명 순서를 어긋나게 둬서 id 정렬로는 통과하지 못하게 한다
+      const bookBeta = await seedBook(db, { path: "/a" });
+      const bookAlpha = await seedBook(db, { path: "/b" });
+      const bookNone = await seedBook(db, { path: "/c" });
+      await linkBookGroup(db, bookAlpha.id, alpha.id);
+      await linkBookGroup(db, bookBeta.id, beta.id);
+
+      const result = await handleGetBooks({
+        sortBy: "groups",
+        sortOrder: "asc",
+        pageSize: 1000,
+      });
+      const ids = result.data.map((b: { id: number }) => b.id);
+      expect(ids).toEqual([bookNone.id, bookAlpha.id, bookBeta.id]);
+      // 응답의 groups는 정렬용 집계 문자열이 아니라 이름 배열이어야 한다
+      expect(result.data[1].groups).toEqual([{ name: "alpha" }]);
+    });
+
     // 시드 셔플의 존재 이유가 페이지 간 순서 고정이다. 이게 깨지면 스크롤 중
     // 같은 책이 두 번 나오거나 어떤 책은 영영 안 나온다.
     it("sortBy=random + 같은 randomSeed → 페이지를 나눠 받아도 중복·누락 없음", async () => {
@@ -1576,6 +1598,34 @@ describe("handleGetBooks - 통합 테스트", () => {
       const result = await handleGetBook(99999);
       expect(result).toBeNull();
     });
+  });
+
+  describe("handleGetLibraryFolderStats", () => {
+    it("마지막 스캔은 책 추가 시각이 아니라 스캔 기록에서 읽는다", async () => {
+      await seedBook(db, {
+        path: "D:\\Comics\\a",
+        added_at: "2026-12-01 00:00:00",
+      });
+      await db("LibraryFolderScan").insert({
+        path: "D:\\Comics",
+        scanned_at: "2026-12-03T01:00:00.000Z",
+      });
+
+      const result = await handleGetLibraryFolderStats("D:\\Comics");
+
+      expect(result.data).toEqual({
+        bookCount: 1,
+        lastScanned: "2026-12-03T01:00:00.000Z",
+      });
+    });
+
+    it("스캔 기록이 없으면 null", async () => {
+      await seedBook(db, { path: "D:\\Comics\\a" });
+
+      const result = await handleGetLibraryFolderStats("D:\\Comics");
+
+      expect(result.data).toEqual({ bookCount: 1, lastScanned: null });
+    });
 
     it("ID가 0이어도 null 반환", async () => {
       const result = await handleGetBook(0);
@@ -1937,6 +1987,29 @@ describe("handleGetBooks - 통합 테스트", () => {
 
       expect(result.success).toBe(true);
       expect(result.nextBookId).toBe(nullB.id);
+    });
+
+    it("groups asc: 다음/이전 책이 그룹명 순서를 따른다", async () => {
+      // 정렬 순서(asc): none, alpha, beta
+      const bookBeta = await seedBook(db, { path: "/a" });
+      const bookAlpha = await seedBook(db, { path: "/b" });
+      const bookNone = await seedBook(db, { path: "/c" });
+      await linkBookGroup(db, bookAlpha.id, (await seedGroup(db, "alpha")).id);
+      await linkBookGroup(db, bookBeta.id, (await seedGroup(db, "beta")).id);
+      const filter = { sortBy: "groups", sortOrder: "asc" as const };
+
+      const next = await handleGetNextBook({
+        currentBookId: bookNone.id,
+        mode: "next",
+        filter,
+      });
+      const prev = await handleGetPrevBook({
+        currentBookId: bookBeta.id,
+        filter,
+      });
+
+      expect(next.nextBookId).toBe(bookAlpha.id);
+      expect(prev.prevBookId).toBe(bookAlpha.id);
     });
 
     // hitomi_id는 CAST 비교라 분기가 따로 있는데, 같은 경계 결함을 그대로 갖고 있었다

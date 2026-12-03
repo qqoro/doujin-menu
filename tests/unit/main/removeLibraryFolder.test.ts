@@ -92,6 +92,18 @@ describe("handleRemoveLibraryFolder", () => {
     expect(paths).toEqual(["D:\\Comics2\\b"]);
   });
 
+  it("제거한 폴더의 마지막 스캔 기록만 지운다", async () => {
+    await db("LibraryFolderScan").insert([
+      { path: "D:\\Comics", scanned_at: "2026-12-03T01:00:00.000Z" },
+      { path: "D:\\Comics2", scanned_at: "2026-12-03T02:00:00.000Z" },
+    ]);
+
+    await handleRemoveLibraryFolder("D:\\Comics");
+
+    const rows = await db("LibraryFolderScan").select("path");
+    expect(rows.map((row) => row.path)).toEqual(["D:\\Comics2"]);
+  });
+
   it("이름 앞부분만 겹치는 이웃 폴더 책의 즐겨찾기·태그·기록을 지우지 않는다", async () => {
     await seedBook(db, { path: "D:\\Comics\\a" });
     const neighbor = await seedBook(db, {

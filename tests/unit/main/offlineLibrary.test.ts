@@ -155,6 +155,8 @@ describe("오프라인 라이브러리 보존", () => {
       const books = await db("Book").select("*");
       expect(books).toHaveLength(2); // 삭제되지 않음
       expect(books.every((b) => b.is_offline === 1)).toBe(true);
+      // 디스크와 맞춰 보지 못했으니 마지막 스캔 시각도 남기지 않는다
+      expect(await db("LibraryFolderScan").select("*")).toHaveLength(0);
     });
   });
 
@@ -200,6 +202,21 @@ describe("오프라인 라이브러리 보존", () => {
       const books = await db("Book").select("*");
       expect(books).toHaveLength(1);
       expect(books[0].path).toBe(bookDir);
+    });
+
+    it("스캔을 마치면 폴더의 마지막 스캔 시각을 UTC ISO 문자열로 남긴다", async () => {
+      const before = Date.now();
+
+      await scanDirectory(tmpDir);
+      await scanDirectory(tmpDir);
+
+      const rows = await db("LibraryFolderScan").select("*");
+      expect(rows).toHaveLength(1);
+      expect(rows[0].path).toBe(tmpDir);
+      expect(rows[0].scanned_at).toMatch(/Z$/);
+      expect(Date.parse(rows[0].scanned_at)).toBeGreaterThanOrEqual(
+        before - 1000,
+      );
     });
   });
 

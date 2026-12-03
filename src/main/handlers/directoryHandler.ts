@@ -902,6 +902,13 @@ export async function scanDirectory(
     );
     totalDeletedCount = cleanupResult.deleted;
 
+    if (!cleanupResult.offline) {
+      await db("LibraryFolderScan")
+        .insert({ path: directoryPath, scanned_at: new Date().toISOString() })
+        .onConflict("path")
+        .merge();
+    }
+
     // 3단계: 썸네일 생성
     if (allBookIdsToGenerateThumbnails.length > 0) {
       console.log(

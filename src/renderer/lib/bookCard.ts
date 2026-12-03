@@ -4,7 +4,7 @@ import { IS_REMOTE } from "./runtime";
 
 import type { Book } from "../../types/ipc";
 import type { MetaField, MetaPart } from "./cardLayout";
-import { formatPublishDate } from "./formatDate";
+import { formatPublishDate, parseDbDate } from "./formatDate";
 import type { DetailSource } from "./galleryCard";
 
 export interface NamedItem {
@@ -97,7 +97,7 @@ export const buildBookMetaLine = (
         break;
       }
       case "date": {
-        const text = formatPublishDate(book.added_at);
+        const text = formatPublishDate(parseDbDate(book.added_at));
         if (text) parts.push({ key, text });
         break;
       }

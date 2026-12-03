@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SmartSearchInput from "@/components/common/SmartSearchInput.vue";
+import SortMenu from "@/components/common/SortMenu.vue";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,6 +22,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
+import { SORT_CYCLE, SORT_LABELS } from "@/store/sortCycle";
 import { Icon } from "@iconify/vue";
 import {
   useInfiniteQuery,
@@ -56,6 +58,14 @@ const searchQuery = ref("");
 /** 꺼져 있으면 시리즈 없는 책만 보여서, 다른 시리즈 책을 실수로 빼 올 일이 없다 */
 const showOtherSeries = ref(false);
 
+// 라이브러리 정렬 메뉴와 같은 목록. 랜덤은 시드가 필요해 뺀다
+const sortOptions = SORT_CYCLE.map((value) => ({
+  value,
+  label: SORT_LABELS[value] ?? value,
+}));
+const sortBy = ref("added_at");
+const sortOrder = ref<"asc" | "desc">("desc");
+
 const {
   data: booksData,
   isLoading,
@@ -68,12 +78,16 @@ const {
     searchQuery.value,
     props.seriesId,
     showOtherSeries.value,
+    sortBy.value,
+    sortOrder.value,
   ]),
   queryFn: ({ pageParam }) =>
     ipcRenderer.invoke("get-books", {
       searchQuery: searchQuery.value,
       pageParam,
       pageSize: PAGE_SIZE,
+      sortBy: sortBy.value,
+      sortOrder: sortOrder.value,
       ...(showOtherSeries.value
         ? { excludeSeriesId: props.seriesId ?? undefined }
         : { unassignedOnly: true }),
@@ -194,7 +208,7 @@ watch(
       <div class="space-y-4">
         <SmartSearchInput
           v-model="searchQuery"
-          placeholder="제목, artist:, tag:, type: 등으로 검색..."
+          placeholder="제목, artist:, group:, tag:, type: 등으로 검색..."
         />
 
         <div class="flex items-center justify-between gap-2">
@@ -204,12 +218,21 @@ watch(
               다른 시리즈에 들어 있는 책도 보기
             </Label>
           </div>
-          <span
-            v-if="totalCount !== undefined"
-            class="text-muted-foreground text-xs"
-          >
-            {{ totalCount.toLocaleString() }}권
-          </span>
+          <div class="flex items-center gap-3">
+            <span
+              v-if="totalCount !== undefined"
+              class="text-muted-foreground text-xs"
+            >
+              {{ totalCount.toLocaleString() }}권
+            </span>
+            <SortMenu
+              :options="sortOptions"
+              :sort-by="sortBy"
+              :sort-order="sortOrder"
+              @update:sort-by="sortBy = $event"
+              @update:sort-order="sortOrder = $event"
+            />
+          </div>
         </div>
 
         <ScrollArea class="h-[60vh]">

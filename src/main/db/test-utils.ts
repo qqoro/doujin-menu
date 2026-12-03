@@ -73,6 +73,7 @@ export async function truncateAll(db: Knex): Promise<void> {
     "DownloadQueue",
     "Subscription",
     "AppUsageLog",
+    "LibraryFolderScan",
     "presets",
     "Book",
     "SeriesCollection",

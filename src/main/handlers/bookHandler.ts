@@ -197,8 +197,8 @@ export function extractKoreanTitle(
  * 화면 표시용이라 필터 조건은 이 컬럼을 보지 않는다(전부 Book 자체 컬럼이거나
  * 관계 테이블 EXISTS다). 그래서 조회 범위를 자른 뒤에 붙인다.
  *
- * 예외는 `sortBy=artists`뿐이다. 정렬 기준이자 next/prev 커서 비교 값이라 그때만
- * `buildFilteredQuery`가 작가 조인을 미리 붙인다.
+ * 예외는 `sortBy=artists`/`groups`뿐이다. 정렬 기준이자 next/prev 커서 비교 값이라
+ * 그때만 `buildFilteredQuery`가 해당 조인을 미리 붙인다.
  */
 const withRelationAggregates = (query: Knex.QueryBuilder) =>
   query
@@ -284,9 +284,23 @@ export async function mapBooksToResponse<T extends MappableBookRow>(
 }
 
 /**
- * @param withArtists `sub.artists`(작가명 집계)를 정렬·커서 비교에 쓸 때만 true.
- *   작가 조인만 붙이므로 나머지 8개 조인과 집계 4개는 그대로 빠진다.
+ * 이름을 집계해 정렬하는 기준. 해당 관계 조인 하나만 붙이므로 나머지 조인과
+ * 집계는 그대로 빠진다.
  */
+const AGGREGATE_SORT_JOINS = {
+  artists: { join: "BookArtist", fk: "artist_id", table: "Artist" },
+  groups: { join: "BookGroup", fk: "group_id", table: "Group" },
+} as const;
+
+type AggregateSortColumn = keyof typeof AGGREGATE_SORT_JOINS;
+
+export const aggregateSortColumn = (
+  sortBy: unknown,
+): AggregateSortColumn | undefined =>
+  typeof sortBy === "string" && sortBy in AGGREGATE_SORT_JOINS
+    ? (sortBy as AggregateSortColumn)
+    : undefined;
+
 /**
  * 완독 판정. 읽는 중·안 읽음은 이 조건의 부정 위에 세워지므로, 세 구간은
  * 정의상 서로 겹치지 않고 전체를 덮는다.
@@ -312,9 +326,12 @@ const READ_STATUS_CONDITIONS: Record<ReadStatus, string> = {
   unread: `(COALESCE(sub.current_page, 0) <= 1 AND NOT ${COMPLETED_CONDITION})`,
 };
 
+/**
+ * @param aggregate `sub.artists`/`sub.groups`(이름 집계)를 정렬·커서 비교에 쓸 때만 준다.
+ */
 function buildFilteredQuery(
   filter: FilterParams | null,
-  { withArtists = false }: { withArtists?: boolean } = {},
+  { aggregate }: { aggregate?: AggregateSortColumn } = {},
 ) {
   const {
     searchQuery = "",
@@ -327,15 +344,29 @@ function buildFilteredQuery(
   } = filter || {};
 
   // 별칭을 `sub`로 유지해 아래 조건들과 호출부의 `sub.xxx` 참조를 그대로 쓴다.
-  const mainQuery = withArtists
+  const aggregateJoin = aggregate
+    ? { column: aggregate, ...AGGREGATE_SORT_JOINS[aggregate] }
+    : null;
+  const mainQuery = aggregateJoin
     ? db(
         db("Book")
           .select(
             "Book.*",
-            db.raw("GROUP_CONCAT(DISTINCT Artist.name) as artists"),
+            db.raw("GROUP_CONCAT(DISTINCT ??) as ??", [
+              `${aggregateJoin.table}.name`,
+              aggregateJoin.column,
+            ]),
           )
-          .leftJoin("BookArtist", "Book.id", "BookArtist.book_id")
-          .leftJoin("Artist", "BookArtist.artist_id", "Artist.id")
+          .leftJoin(
+            aggregateJoin.join,
+            "Book.id",
+            `${aggregateJoin.join}.book_id`,
+          )
+          .leftJoin(
+            aggregateJoin.table,
+            `${aggregateJoin.join}.${aggregateJoin.fk}`,
+            `${aggregateJoin.table}.id`,
+          )
           .groupBy("Book.id")
           .as("sub"),
       )
@@ -351,217 +382,246 @@ function buildFilteredQuery(
   }
 
   if (searchQuery) {
-    const {
-      titleTerms,
-      idTerms,
-      idRanges,
-      artistTerms,
-      tagTerms,
-      seriesTerms,
-      groupTerms,
-      typeTerms,
-      languageTerms,
-      characterTerms,
-      exclude,
-    } = parseSearchQuery(searchQuery);
+    applySearchTerms(mainQuery, parseSearchQuery(searchQuery));
+  }
 
-    if (idTerms.length > 0) {
-      mainQuery.whereIn("sub.hitomi_id", idTerms);
-    }
-    // hitomi_id는 문자열 컬럼이라 정렬과 마찬가지로 숫자로 바꿔 비교한다.
-    // ID가 없는 책은 CAST 결과가 NULL이라 자연히 빠진다
-    for (const range of idRanges) {
-      if (range.min !== undefined) {
-        mainQuery.whereRaw("CAST(sub.hitomi_id AS INTEGER) >= ?", [range.min]);
-      }
-      if (range.max !== undefined) {
-        mainQuery.whereRaw("CAST(sub.hitomi_id AS INTEGER) <= ?", [range.max]);
-      }
-    }
-    if (artistTerms.length > 0) {
-      for (const artist of artistTerms) {
-        mainQuery.whereExists(function () {
-          this.from("BookArtist")
-            .innerJoin("Artist", "BookArtist.artist_id", "Artist.id")
-            .whereRaw("BookArtist.book_id = sub.id")
-            .whereRaw("LOWER(Artist.name) = ?", [artist]);
-        });
-      }
-    }
-    if (groupTerms.length > 0) {
-      for (const group of groupTerms) {
-        mainQuery.whereExists(function () {
-          this.from("BookGroup")
-            .innerJoin("Group", "BookGroup.group_id", "Group.id")
-            .whereRaw("BookGroup.book_id = sub.id")
-            .whereRaw("LOWER(`Group`.name) = ?", [group]);
-        });
-      }
-    }
-    if (typeTerms.length > 0) {
-      for (const type of typeTerms) {
-        mainQuery.whereRaw("LOWER(sub.type) LIKE ?", [`%${type}%`]);
-      }
-    }
-    if (languageTerms.length > 0) {
-      for (const language of languageTerms) {
-        mainQuery.whereRaw(
-          "LOWER(sub.language_name_english) LIKE ? OR LOWER(sub.language_name_local) LIKE ?",
-          [`%${language}%`, `%${language}%`],
-        );
-      }
-    }
-    if (characterTerms.length > 0) {
-      for (const character of characterTerms) {
-        mainQuery.whereExists(function () {
-          this.from("BookCharacter")
-            .innerJoin(
-              "Character",
-              "BookCharacter.character_id",
-              "Character.id",
-            )
-            .whereRaw("BookCharacter.book_id = sub.id")
-            .whereRaw("LOWER(`Character`.name) = ?", [character]);
-        });
-      }
-    }
-    if (tagTerms.length > 0) {
-      for (const tag of tagTerms) {
-        mainQuery.whereExists(function () {
-          this.from("BookTag")
-            .innerJoin("Tag", "BookTag.tag_id", "Tag.id")
-            .whereRaw("BookTag.book_id = sub.id")
-            .whereRaw("LOWER(Tag.name) = ?", [tag]);
-        });
-      }
-    }
-    if (seriesTerms.length > 0) {
-      for (const seriesName of seriesTerms) {
-        mainQuery.whereExists(function () {
-          this.from("BookSeries")
-            .innerJoin("Series", "BookSeries.series_id", "Series.id")
-            .whereRaw("BookSeries.book_id = sub.id")
-            .whereRaw("LOWER(Series.name) = ?", [seriesName]);
-        });
-      }
-    }
-    if (titleTerms.length > 0) {
-      for (const titleTerm of titleTerms) {
-        // 숫자만 친 낱말은 히토미 ID일 수 있다. 제목 검색을 OR로 남겨둬야
-        // "3권"처럼 제목에 숫자가 든 책을 찾던 경우가 죽지 않는다
-        if (isNumericTerm(titleTerm)) {
-          mainQuery.where(function () {
-            this.whereRaw("LOWER(sub.title) LIKE ?", [
-              `%${titleTerm}%`,
-            ]).orWhere("sub.hitomi_id", titleTerm);
-          });
-        } else {
-          mainQuery.whereRaw("LOWER(sub.title) LIKE ?", [`%${titleTerm}%`]);
-        }
-      }
-    }
+  applyStatusFilters(mainQuery, {
+    readStatus,
+    isFavorite,
+    offlineStatus,
+    unassignedOnly,
+    excludeSeriesId,
+  });
 
-    // 제외 조건 적용
-    if (exclude.idTerms.length > 0) {
-      mainQuery.whereNotIn("sub.hitomi_id", exclude.idTerms);
+  return mainQuery;
+}
+
+/**
+ * 검색어 조건을 `sub` 별칭의 Book 쿼리에 붙인다.
+ * 시리즈 검색도 소속 책을 `sub`로 두고 같은 조건을 쓴다.
+ */
+export function applySearchTerms(
+  mainQuery: Knex.QueryBuilder,
+  {
+    titleTerms,
+    idTerms,
+    idRanges,
+    artistTerms,
+    tagTerms,
+    seriesTerms,
+    groupTerms,
+    typeTerms,
+    languageTerms,
+    characterTerms,
+    exclude,
+  }: ParsedSearchTerms,
+) {
+  if (idTerms.length > 0) {
+    mainQuery.whereIn("sub.hitomi_id", idTerms);
+  }
+  // hitomi_id는 문자열 컬럼이라 정렬과 마찬가지로 숫자로 바꿔 비교한다.
+  // ID가 없는 책은 CAST 결과가 NULL이라 자연히 빠진다
+  for (const range of idRanges) {
+    if (range.min !== undefined) {
+      mainQuery.whereRaw("CAST(sub.hitomi_id AS INTEGER) >= ?", [range.min]);
     }
-    // 범위를 빼는 조건이 ID 없는 책까지 지우면 안 되므로 NULL을 따로 살린다
-    for (const range of exclude.idRanges) {
-      const conditions: string[] = [];
-      const bindings: number[] = [];
-      if (range.min !== undefined) {
-        conditions.push("CAST(sub.hitomi_id AS INTEGER) >= ?");
-        bindings.push(range.min);
-      }
-      if (range.max !== undefined) {
-        conditions.push("CAST(sub.hitomi_id AS INTEGER) <= ?");
-        bindings.push(range.max);
-      }
+    if (range.max !== undefined) {
+      mainQuery.whereRaw("CAST(sub.hitomi_id AS INTEGER) <= ?", [range.max]);
+    }
+  }
+  if (artistTerms.length > 0) {
+    for (const artist of artistTerms) {
+      mainQuery.whereExists(function () {
+        this.from("BookArtist")
+          .innerJoin("Artist", "BookArtist.artist_id", "Artist.id")
+          .whereRaw("BookArtist.book_id = sub.id")
+          .whereRaw("LOWER(Artist.name) = ?", [artist]);
+      });
+    }
+  }
+  if (groupTerms.length > 0) {
+    for (const group of groupTerms) {
+      mainQuery.whereExists(function () {
+        this.from("BookGroup")
+          .innerJoin("Group", "BookGroup.group_id", "Group.id")
+          .whereRaw("BookGroup.book_id = sub.id")
+          .whereRaw("LOWER(`Group`.name) = ?", [group]);
+      });
+    }
+  }
+  if (typeTerms.length > 0) {
+    for (const type of typeTerms) {
+      mainQuery.whereRaw("LOWER(sub.type) LIKE ?", [`%${type}%`]);
+    }
+  }
+  if (languageTerms.length > 0) {
+    for (const language of languageTerms) {
       mainQuery.whereRaw(
-        `(NOT (${conditions.join(" AND ")}) OR sub.hitomi_id IS NULL)`,
-        bindings,
+        "LOWER(sub.language_name_english) LIKE ? OR LOWER(sub.language_name_local) LIKE ?",
+        [`%${language}%`, `%${language}%`],
       );
     }
-    if (exclude.artistTerms.length > 0) {
-      for (const artist of exclude.artistTerms) {
-        mainQuery.whereNotExists(function () {
-          this.from("BookArtist")
-            .innerJoin("Artist", "BookArtist.artist_id", "Artist.id")
-            .whereRaw("BookArtist.book_id = sub.id")
-            .whereRaw("LOWER(Artist.name) = ?", [artist]);
-        });
-      }
+  }
+  if (characterTerms.length > 0) {
+    for (const character of characterTerms) {
+      mainQuery.whereExists(function () {
+        this.from("BookCharacter")
+          .innerJoin("Character", "BookCharacter.character_id", "Character.id")
+          .whereRaw("BookCharacter.book_id = sub.id")
+          .whereRaw("LOWER(`Character`.name) = ?", [character]);
+      });
     }
-    if (exclude.groupTerms.length > 0) {
-      for (const group of exclude.groupTerms) {
-        mainQuery.whereNotExists(function () {
-          this.from("BookGroup")
-            .innerJoin("Group", "BookGroup.group_id", "Group.id")
-            .whereRaw("BookGroup.book_id = sub.id")
-            .whereRaw("LOWER(`Group`.name) = ?", [group]);
-        });
-      }
+  }
+  if (tagTerms.length > 0) {
+    for (const tag of tagTerms) {
+      mainQuery.whereExists(function () {
+        this.from("BookTag")
+          .innerJoin("Tag", "BookTag.tag_id", "Tag.id")
+          .whereRaw("BookTag.book_id = sub.id")
+          .whereRaw("LOWER(Tag.name) = ?", [tag]);
+      });
     }
-    if (exclude.typeTerms.length > 0) {
-      for (const type of exclude.typeTerms) {
-        mainQuery.whereRaw("LOWER(sub.type) NOT LIKE ?", [`%${type}%`]);
-      }
+  }
+  if (seriesTerms.length > 0) {
+    for (const seriesName of seriesTerms) {
+      mainQuery.whereExists(function () {
+        this.from("BookSeries")
+          .innerJoin("Series", "BookSeries.series_id", "Series.id")
+          .whereRaw("BookSeries.book_id = sub.id")
+          .whereRaw("LOWER(Series.name) = ?", [seriesName]);
+      });
     }
-    if (exclude.languageTerms.length > 0) {
-      for (const language of exclude.languageTerms) {
-        mainQuery.whereRaw(
-          "LOWER(sub.language_name_english) NOT LIKE ? AND LOWER(sub.language_name_local) NOT LIKE ?",
-          [`%${language}%`, `%${language}%`],
-        );
-      }
-    }
-    if (exclude.characterTerms.length > 0) {
-      for (const character of exclude.characterTerms) {
-        mainQuery.whereNotExists(function () {
-          this.from("BookCharacter")
-            .innerJoin(
-              "Character",
-              "BookCharacter.character_id",
-              "Character.id",
-            )
-            .whereRaw("BookCharacter.book_id = sub.id")
-            .whereRaw("LOWER(`Character`.name) = ?", [character]);
-        });
-      }
-    }
-    if (exclude.tagTerms.length > 0) {
-      for (const tag of exclude.tagTerms) {
-        mainQuery.whereNotExists(function () {
-          this.from("BookTag")
-            .innerJoin("Tag", "BookTag.tag_id", "Tag.id")
-            .whereRaw("BookTag.book_id = sub.id")
-            .whereRaw("LOWER(Tag.name) = ?", [tag]);
-        });
-      }
-    }
-    if (exclude.seriesTerms.length > 0) {
-      for (const seriesName of exclude.seriesTerms) {
-        mainQuery.whereNotExists(function () {
-          this.from("BookSeries")
-            .innerJoin("Series", "BookSeries.series_id", "Series.id")
-            .whereRaw("BookSeries.book_id = sub.id")
-            .whereRaw("LOWER(Series.name) = ?", [seriesName]);
-        });
-      }
-    }
-    if (exclude.titleTerms.length > 0) {
-      for (const titleTerm of exclude.titleTerms) {
-        mainQuery.whereRaw("LOWER(sub.title) NOT LIKE ?", [`%${titleTerm}%`]);
-        // 포함과 짝을 맞춘다. 숫자로 찾아지는 책은 숫자로 제외도 되어야 한다
-        if (isNumericTerm(titleTerm)) {
-          mainQuery.whereRaw("(sub.hitomi_id IS NULL OR sub.hitomi_id != ?)", [
+  }
+  if (titleTerms.length > 0) {
+    for (const titleTerm of titleTerms) {
+      // 숫자만 친 낱말은 히토미 ID일 수 있다. 제목 검색을 OR로 남겨둬야
+      // "3권"처럼 제목에 숫자가 든 책을 찾던 경우가 죽지 않는다
+      if (isNumericTerm(titleTerm)) {
+        mainQuery.where(function () {
+          this.whereRaw("LOWER(sub.title) LIKE ?", [`%${titleTerm}%`]).orWhere(
+            "sub.hitomi_id",
             titleTerm,
-          ]);
-        }
+          );
+        });
+      } else {
+        mainQuery.whereRaw("LOWER(sub.title) LIKE ?", [`%${titleTerm}%`]);
       }
     }
   }
 
+  // 제외 조건 적용
+  if (exclude.idTerms.length > 0) {
+    mainQuery.whereNotIn("sub.hitomi_id", exclude.idTerms);
+  }
+  // 범위를 빼는 조건이 ID 없는 책까지 지우면 안 되므로 NULL을 따로 살린다
+  for (const range of exclude.idRanges) {
+    const conditions: string[] = [];
+    const bindings: number[] = [];
+    if (range.min !== undefined) {
+      conditions.push("CAST(sub.hitomi_id AS INTEGER) >= ?");
+      bindings.push(range.min);
+    }
+    if (range.max !== undefined) {
+      conditions.push("CAST(sub.hitomi_id AS INTEGER) <= ?");
+      bindings.push(range.max);
+    }
+    mainQuery.whereRaw(
+      `(NOT (${conditions.join(" AND ")}) OR sub.hitomi_id IS NULL)`,
+      bindings,
+    );
+  }
+  if (exclude.artistTerms.length > 0) {
+    for (const artist of exclude.artistTerms) {
+      mainQuery.whereNotExists(function () {
+        this.from("BookArtist")
+          .innerJoin("Artist", "BookArtist.artist_id", "Artist.id")
+          .whereRaw("BookArtist.book_id = sub.id")
+          .whereRaw("LOWER(Artist.name) = ?", [artist]);
+      });
+    }
+  }
+  if (exclude.groupTerms.length > 0) {
+    for (const group of exclude.groupTerms) {
+      mainQuery.whereNotExists(function () {
+        this.from("BookGroup")
+          .innerJoin("Group", "BookGroup.group_id", "Group.id")
+          .whereRaw("BookGroup.book_id = sub.id")
+          .whereRaw("LOWER(`Group`.name) = ?", [group]);
+      });
+    }
+  }
+  if (exclude.typeTerms.length > 0) {
+    for (const type of exclude.typeTerms) {
+      mainQuery.whereRaw("LOWER(sub.type) NOT LIKE ?", [`%${type}%`]);
+    }
+  }
+  if (exclude.languageTerms.length > 0) {
+    for (const language of exclude.languageTerms) {
+      mainQuery.whereRaw(
+        "LOWER(sub.language_name_english) NOT LIKE ? AND LOWER(sub.language_name_local) NOT LIKE ?",
+        [`%${language}%`, `%${language}%`],
+      );
+    }
+  }
+  if (exclude.characterTerms.length > 0) {
+    for (const character of exclude.characterTerms) {
+      mainQuery.whereNotExists(function () {
+        this.from("BookCharacter")
+          .innerJoin("Character", "BookCharacter.character_id", "Character.id")
+          .whereRaw("BookCharacter.book_id = sub.id")
+          .whereRaw("LOWER(`Character`.name) = ?", [character]);
+      });
+    }
+  }
+  if (exclude.tagTerms.length > 0) {
+    for (const tag of exclude.tagTerms) {
+      mainQuery.whereNotExists(function () {
+        this.from("BookTag")
+          .innerJoin("Tag", "BookTag.tag_id", "Tag.id")
+          .whereRaw("BookTag.book_id = sub.id")
+          .whereRaw("LOWER(Tag.name) = ?", [tag]);
+      });
+    }
+  }
+  if (exclude.seriesTerms.length > 0) {
+    for (const seriesName of exclude.seriesTerms) {
+      mainQuery.whereNotExists(function () {
+        this.from("BookSeries")
+          .innerJoin("Series", "BookSeries.series_id", "Series.id")
+          .whereRaw("BookSeries.book_id = sub.id")
+          .whereRaw("LOWER(Series.name) = ?", [seriesName]);
+      });
+    }
+  }
+  if (exclude.titleTerms.length > 0) {
+    for (const titleTerm of exclude.titleTerms) {
+      mainQuery.whereRaw("LOWER(sub.title) NOT LIKE ?", [`%${titleTerm}%`]);
+      // 포함과 짝을 맞춘다. 숫자로 찾아지는 책은 숫자로 제외도 되어야 한다
+      if (isNumericTerm(titleTerm)) {
+        mainQuery.whereRaw("(sub.hitomi_id IS NULL OR sub.hitomi_id != ?)", [
+          titleTerm,
+        ]);
+      }
+    }
+  }
+}
+
+function applyStatusFilters(
+  mainQuery: Knex.QueryBuilder,
+  {
+    readStatus,
+    isFavorite,
+    offlineStatus,
+    unassignedOnly,
+    excludeSeriesId,
+  }: Required<
+    Pick<
+      FilterParams,
+      "readStatus" | "isFavorite" | "offlineStatus" | "unassignedOnly"
+    >
+  > &
+    Pick<FilterParams, "excludeSeriesId">,
+) {
   // 여러 구간을 고르면 합집합이 된다. 세 개를 다 고르면 조건이 없는 것과 같다
   const readStatusConditions = readStatus
     .map((status) => READ_STATUS_CONDITIONS[status])
@@ -593,8 +653,6 @@ function buildFilteredQuery(
         .orWhereNot("sub.series_collection_id", excludeSeriesId),
     );
   }
-
-  return mainQuery;
 }
 
 // 시드 기반 결정적 셔플 해시식 생성 (설계: docs/superpowers/specs/2026-07-10-seeded-random-sort-design.md)
@@ -625,6 +683,7 @@ export const SORTABLE_COLUMNS = [
   "file_mtime",
   "last_read_at",
   "artists",
+  "groups",
   "page_count",
   "hitomi_id",
   "rating",
@@ -658,9 +717,9 @@ export const handleGetBooks = async (
   const sortBy = normalizeSortBy(params.sortBy);
   const sortOrder = normalizeSortOrder(params.sortOrder);
 
-  // artists 정렬만 집계 컬럼을 정렬 기준으로 쓴다
+  // 작가·그룹 정렬만 집계 컬럼을 정렬 기준으로 쓴다
   const mainQuery = buildFilteredQuery(params, {
-    withArtists: sortBy === "artists",
+    aggregate: aggregateSortColumn(sortBy),
   });
 
   // 3. 필터가 적용된 상태에서 전체 카운트 계산
@@ -896,13 +955,21 @@ export const handleGetBookCurrentPage = async (bookId: number) => {
 
 export const handleGetLibraryFolderStats = async (folderPath: string) => {
   try {
-    const result = await db("Book")
+    const counted = await db("Book")
       .where(whereUnderPath("path", folderPath))
       .count("* as bookCount")
-      .max("added_at as lastScanned")
       .first();
+    const scan = await db("LibraryFolderScan")
+      .where("path", folderPath)
+      .first("scanned_at");
 
-    return { success: true, data: result };
+    return {
+      success: true,
+      data: {
+        bookCount: Number(counted?.bookCount ?? 0),
+        lastScanned: (scan?.scanned_at as string | undefined) ?? null,
+      },
+    };
   } catch (error) {
     console.error(`Failed to get stats for folder ${folderPath}:`, error);
     return { success: false, error };
@@ -920,7 +987,7 @@ export const handleGetNextBook = async ({
 }) => {
   try {
     const mainQuery = buildFilteredQuery(filter, {
-      withArtists: filter?.sortBy === "artists",
+      aggregate: aggregateSortColumn(filter?.sortBy),
     });
 
     const viewerExcludeCompleted = configStore.get("viewerExcludeCompleted");
@@ -982,7 +1049,7 @@ export const handleGetNextBook = async ({
 
     // Sequential mode
     const currentBook = await buildFilteredQuery(null, {
-      withArtists: sortBy === "artists",
+      aggregate: aggregateSortColumn(sortBy),
     })
       .where("sub.id", currentBookId)
       .first();
@@ -1144,7 +1211,7 @@ export const handleGetPrevBook = async ({
 }) => {
   try {
     const mainQuery = buildFilteredQuery(filter, {
-      withArtists: filter?.sortBy === "artists",
+      aggregate: aggregateSortColumn(filter?.sortBy),
     });
     const sortBy = normalizeSortBy(filter?.sortBy);
     const sortOrder = normalizeSortOrder(filter?.sortOrder);
@@ -1192,7 +1259,7 @@ export const handleGetPrevBook = async ({
     }
 
     const currentBook = await buildFilteredQuery(null, {
-      withArtists: sortBy === "artists",
+      aggregate: aggregateSortColumn(sortBy),
     })
       .where("sub.id", currentBookId)
       .first();

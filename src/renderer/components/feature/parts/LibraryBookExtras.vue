@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import * as api from "@/api";
 import { useOptimisticRating } from "@/composables/useOptimisticRating";
+import { parseDbDate } from "@/lib/formatDate";
 import { Icon } from "@iconify/vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
@@ -44,8 +45,8 @@ const toggleFavorite = async () => {
   }
 };
 
-const formatDate = (value?: string) =>
-  value ? new Date(value).toLocaleDateString() : "";
+const formatDate = (value?: string | null) =>
+  parseDbDate(value)?.toLocaleDateString() ?? "";
 
 const lastRead = computed(() => {
   const date = formatDate(props.book.last_read_at);
