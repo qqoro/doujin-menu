@@ -2,18 +2,27 @@
 import * as api from "@/api";
 import PreviewDialogShell from "@/components/common/PreviewDialogShell.vue";
 import { Button } from "@/components/ui/button";
+import { useBookOwnership } from "@/composables/useBookOwnership";
+import {
+  useGalleryDetails,
+  useRelatedGalleries,
+} from "@/composables/useGalleryDetails";
 import {
   buildBookMetaLine,
   buildCoverUrl,
   toBookDetailSource,
 } from "@/lib/bookCard";
-import { buildDetailRows } from "@/lib/galleryCard";
+import { buildDetailRows, resolveCardStatus } from "@/lib/galleryCard";
+import { toGalleryId } from "@/lib/galleryStatus";
 import { toMediaUrl } from "@/lib/mediaUrl";
+import { useGalleryStatusStore } from "@/store/galleryStatusStore";
 import { Icon } from "@iconify/vue";
-import { computed, toRaw } from "vue";
+import { computed, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
-import type { Book } from "../../../types/ipc";
+import type { Book, GalleryDto } from "../../../types/ipc";
+import GalleryPreviewDialog from "./downloader/GalleryPreviewDialog.vue";
+import GalleryRelatedList from "./downloader/parts/GalleryRelatedList.vue";
 import BookInfoPanel from "./parts/BookInfoPanel.vue";
 import LibraryBookExtras from "./parts/LibraryBookExtras.vue";
 
@@ -53,6 +62,56 @@ const urls = computed(() => {
     toMediaUrl(`doujin-menu://${book.id}/${index}`),
   );
 });
+
+/**
+ * 연관 작품. 책에는 없고 히토미 갤러리에만 있는 정보라 hitomi_id로 갤러리를
+ * 조회해서 얻는다. 히토미에서 지워진 책이 흔하므로 조회가 실패하면 조용히 숨긴다.
+ */
+const statusStore = useGalleryStatusStore();
+const galleryId = computed(() => toGalleryId(props.book?.hitomi_id));
+const galleryQuery = useGalleryDetails(galleryId, () => props.open);
+const gallery = computed(() =>
+  galleryId.value === null ? null : (galleryQuery.data.value ?? null),
+);
+const relatedIds = computed(() => gallery.value?.relatedIds ?? []);
+const relatedQuery = useRelatedGalleries(gallery, () => props.open);
+
+/** 연관 작품에서 고른 갤러리. 닫는 애니메이션 동안 내용이 남도록 닫아도 비우지 않는다 */
+const selectedGallery = ref<GalleryDto | null>(null);
+const isGalleryOpen = ref(false);
+const galleryVisibleIds = ref<number[]>([]);
+const downloadPath = ref("");
+
+const ownershipIds = computed(() =>
+  props.open
+    ? [...new Set([...relatedIds.value, ...galleryVisibleIds.value])]
+    : [],
+);
+const { resolveBookId } = useBookOwnership(ownershipIds);
+
+const resolveStatus = (id: number) =>
+  resolveCardStatus({
+    bookId: resolveBookId(id),
+    status: statusStore.downloadStatuses[id]?.status ?? "idle",
+    progress: statusStore.downloadStatuses[id]?.progress,
+  });
+
+watch(
+  () => [props.open, galleryId.value] as const,
+  async ([open, id]) => {
+    isGalleryOpen.value = false;
+    if (!open || id === null) return;
+    statusStore.start();
+    const config = await api.ipcRenderer.invoke("get-config");
+    downloadPath.value = (config.downloadPath as string) || "";
+  },
+  { immediate: true },
+);
+
+const openGallery = (target: GalleryDto) => {
+  selectedGallery.value = target;
+  isGalleryOpen.value = true;
+};
 
 const handleRead = (event: MouseEvent) => {
   const book = props.book;
@@ -107,6 +166,16 @@ const handleRead = (event: MouseEvent) => {
         <template #extras>
           <LibraryBookExtras :book="book" />
         </template>
+        <template v-if="relatedIds.length > 0" #aside>
+          <GalleryRelatedList
+            :ids="relatedIds"
+            :galleries="relatedQuery.data.value ?? []"
+            :loading="relatedQuery.isPending.value"
+            :failed="relatedQuery.isError.value"
+            :resolve-status="resolveStatus"
+            @select="openGallery"
+          />
+        </template>
         <template v-if="readable" #actions>
           <Button @click="handleRead">
             <Icon icon="solar:book-bold-duotone" class="h-4 w-4" />
@@ -149,4 +218,18 @@ const handleRead = (event: MouseEvent) => {
       <img :src="url" :alt="`Page ${index + 1}`" />
     </template>
   </PreviewDialogShell>
+
+  <!-- 연관 작품의 상세. 이 창 위에 겹쳐 뜨고, 닫으면 이 창으로 돌아온다 -->
+  <GalleryPreviewDialog
+    v-if="selectedGallery"
+    :open="isGalleryOpen"
+    :gallery="selectedGallery"
+    :download-statuses="statusStore.downloadStatuses"
+    :resolve-book-id="resolveBookId"
+    :download-path="downloadPath"
+    :origin-title="book?.title"
+    @update:open="isGalleryOpen = $event"
+    @visible-ids="galleryVisibleIds = $event"
+    @open-book="emit('update:open', false)"
+  />
 </template>

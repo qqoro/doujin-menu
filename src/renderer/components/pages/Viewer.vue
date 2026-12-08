@@ -327,17 +327,7 @@ const handleDeleteBook = async () => {
 
   try {
     const currentBookId = bookId.value;
-
-    // route에서 filter 가져오기
-    const filter = route.query.filter;
-    let filterParams;
-    if (filter && typeof filter === "string") {
-      try {
-        filterParams = JSON.parse(filter);
-      } catch (e) {
-        console.error("Failed to parse filter from route", e);
-      }
-    }
+    const filterParams = parseRouteFilter();
 
     // 삭제 후에는 현재 책이 DB에 없어 정렬 기준점을 찾을 수 없으므로,
     // 다음 책을 삭제 전에 먼저 조회한다
@@ -515,6 +505,30 @@ const handleWindowMaximized = (
   isMaximized.value = maximized;
 };
 
+const parseRouteFilter = () => {
+  const filter = route.query.filter;
+  if (!filter || typeof filter !== "string") return undefined;
+  try {
+    return JSON.parse(filter);
+  } catch (e) {
+    console.error("Failed to parse filter from route", e);
+    return undefined;
+  }
+};
+
+// 상세정보 창의 연관 작품에서 "읽기"를 누르면 뷰어 안에서 다른 책 주소로 옮겨
+// 온다. 이 컴포넌트는 그대로 남아 onMounted가 다시 돌지 않으므로 여기서 읽는다.
+// 스토어가 책을 바꾸며 주소를 맞출 때는 이미 같은 책이라 건너뛴다
+watch(
+  () => route.params.id,
+  (id) => {
+    const nextBookId = Number(id);
+    if (route.name !== "Viewer" || !nextBookId) return;
+    if (nextBookId === bookId.value) return;
+    store.loadBook(nextBookId, parseRouteFilter());
+  },
+);
+
 onMounted(async () => {
   isNewWindow.value = await apiIsNewWindow();
   // 새 창 모드일 때 최대화 상태 동기화
@@ -522,16 +536,7 @@ onMounted(async () => {
   ipcRenderer.on("window-maximized", handleWindowMaximized);
   store.loadViewerSettings();
   const bookId = Number(route.params.id);
-  const filter = route.query.filter;
-
-  let filterParams;
-  if (filter && typeof filter === "string") {
-    try {
-      filterParams = JSON.parse(filter);
-    } catch (e) {
-      console.error("Failed to parse filter from route", e);
-    }
-  }
+  const filterParams = parseRouteFilter();
 
   if (bookId) {
     store.loadBook(bookId, filterParams);

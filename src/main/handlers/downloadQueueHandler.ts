@@ -1,4 +1,3 @@
-import type { BrowserWindow } from "electron";
 import { ipcMain } from "electron";
 import fs from "fs/promises";
 import path from "path";
@@ -20,9 +19,6 @@ import { handleDownloadGallery } from "./downloaderHandler.js";
 let isProcessingQueue = false;
 let currentDownloadId: number | null = null;
 let shouldCancelCurrentDownload = false; // 현재 다운로드 취소 플래그
-
-// 진행률을 받을 창. getAllWindows()[0]은 메인 창이 닫히면 뷰어 창이 된다.
-let mainWindow: BrowserWindow | null = null;
 
 /**
  * 삭제된 폴더의 부모를 루트 방향으로 거슬러 올라가며 완전히 빈 폴더만 제거합니다.
@@ -439,21 +435,12 @@ async function processDownloadQueue() {
       await updateQueueItemStatus(nextItem.id, "downloading");
 
       try {
-        if (!mainWindow || mainWindow.isDestroyed()) {
-          throw new Error("메인 윈도우를 찾을 수 없습니다.");
-        }
-
-        const result = await handleDownloadGallery(
-          {
-            sender: mainWindow.webContents,
-          } as Electron.IpcMainInvokeEvent,
-          {
-            galleryId: Number(nextItem.source_key),
-            downloadPath: nextItem.download_path,
-            queueId: nextItem.id, // 큐 ID 전달
-            shouldCancel: () => shouldCancelCurrentDownload, // 취소 확인 함수
-          },
-        );
+        const result = await handleDownloadGallery({
+          galleryId: Number(nextItem.source_key),
+          downloadPath: nextItem.download_path,
+          queueId: nextItem.id, // 큐 ID 전달
+          shouldCancel: () => shouldCancelCurrentDownload, // 취소 확인 함수
+        });
 
         // 일시정지 처리
         if (shouldCancelCurrentDownload || result.paused) {
@@ -550,9 +537,7 @@ export async function initializeDownloadQueue() {
 /**
  * 다운로드 큐 핸들러 등록
  */
-export function registerDownloadQueueHandlers(win: BrowserWindow) {
-  mainWindow = win;
-
+export function registerDownloadQueueHandlers() {
   ipcMain.handle("get-download-queue", handleGetDownloadQueue);
   ipcMain.handle("add-to-download-queue", (_event, params) =>
     handleAddToDownloadQueue(params),

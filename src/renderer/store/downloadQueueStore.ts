@@ -147,11 +147,14 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
     fetchQueue();
   };
 
-  // 초기화 시 이벤트 리스너 등록
-  let isInitialized = false;
+  /**
+   * 쓰는 곳의 수. 헤더의 큐 팝오버와 갤러리 상태 스토어가 함께 쓰므로, 한쪽이
+   * 정리할 때 리스너를 떼면 남은 쪽의 큐가 멈춘다. 마지막 사용자가 빠질 때만 뗀다.
+   */
+  let users = 0;
   const initialize = () => {
-    if (isInitialized) return;
-    isInitialized = true;
+    users += 1;
+    if (users > 1) return;
 
     // 큐 업데이트 이벤트 수신
     ipcRenderer.on("download-queue-updated", handleQueueUpdate);
@@ -162,9 +165,10 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
 
   // 정리
   const cleanup = () => {
-    if (!isInitialized) return;
+    if (users === 0) return;
+    users -= 1;
+    if (users > 0) return;
     ipcRenderer.off("download-queue-updated", handleQueueUpdate);
-    isInitialized = false;
   };
 
   return {

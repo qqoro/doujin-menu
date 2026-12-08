@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import * as api from "@/api";
 import { ipcRenderer } from "@/api";
-import type { DownloadProgressEvent } from "../../../types/ipc";
 import HelpDialog from "@/components/common/HelpDialog.vue";
 import SmartSearchInput from "@/components/common/SmartSearchInput.vue";
 import {
@@ -29,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useBookOwnership } from "@/composables/useBookOwnership";
 import { useGalleryDelete } from "@/composables/useGalleryDelete";
 import { useKeybindings } from "@/composables/useKeybindings";
 import {
@@ -58,30 +58,17 @@ import {
 } from "@/lib/virtualList";
 import { listRowEstimate } from "@/lib/cardLayout";
 import { LANGUAGE_OPTIONS, withLanguage } from "@/lib/subscriptionQuery";
-import { useDownloadQueueStore } from "@/store/downloadQueueStore";
+import { useGalleryStatusStore } from "@/store/galleryStatusStore";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useUiStore } from "@/store/uiStore";
 import { IS_REMOTE } from "@/lib/runtime";
 import { Icon } from "@iconify/vue";
-import {
-  keepPreviousData,
-  useQueries,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/vue-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useVirtualizer } from "@tanstack/vue-virtual";
 import { useThrottleFn } from "@vueuse/core";
 import type { GalleryDto } from "@/../types/ipc";
 import { AcceptableValue } from "reka-ui";
-import {
-  computed,
-  onActivated,
-  onMounted,
-  onUnmounted,
-  reactive,
-  ref,
-  watch,
-} from "vue";
+import { computed, onActivated, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import PresetDropdown from "../common/PresetDropdown.vue";
@@ -173,12 +160,9 @@ const dismissDownloadPathWarning = async () => {
   });
 };
 
-// 각 갤러리 ID별 다운로드 상태를 저장하는 객체
-const downloadStatuses = reactive<{
-  [key: number]: { status: string; progress?: number; error?: string };
-}>({});
+const galleryStatusStore = useGalleryStatusStore();
+const downloadStatuses = galleryStatusStore.downloadStatuses;
 
-const downloadQueueStore = useDownloadQueueStore();
 const subscriptionStore = useSubscriptionStore();
 
 const searchKey = ref(0); // 검색 트리거를 위한 키
@@ -443,10 +427,8 @@ const retryFailedDetails = () => {
   });
 };
 
-// 라이브러리 보유 여부. 화면에 있는 ID를 모아 한 번에 묻는다. 갤러리 상세와
-// 쿼리 키를 분리해야 보유 여부만 다시 조회할 때 상세 30건이 딸려오지 않는다.
-// 상세보기의 연관 작품·언어판도 같은 조회에 얹어야 다운로드 완료 재조회와 삭제
-// 보정값이 그쪽에도 똑같이 적용된다.
+// 라이브러리 보유 여부. 갤러리 상세와 쿼리 키를 분리해야 보유 여부만 다시 조회할
+// 때 상세 30건이 딸려오지 않는다. 상세보기의 연관 작품·언어판도 같은 조회에 얹는다
 const previewExtraIds = ref<number[]>([]);
 const galleryIds = computed(() => [
   ...new Set([
@@ -455,50 +437,14 @@ const galleryIds = computed(() => [
   ]),
 ]);
 
-const { data: bookExistsMap } = useQuery({
-  queryKey: ["downloader-book-exists", galleryIds],
-  // id가 늘 때마다 키가 바뀌므로, 응답 전까지 앞 결과를 들고 있어야 보유 배지가
-  // 깜빡이지 않는다
-  placeholderData: keepPreviousData,
-  queryFn: async () => {
-    const result = await ipcRenderer.invoke(
-      "check-books-exist-by-hitomi-ids",
-      galleryIds.value,
-    );
-    return result.success ? (result.data ?? {}) : {};
-  },
-  enabled: computed(() => galleryIds.value.length > 0),
-  staleTime: 30 * 1000,
-});
-
-/**
- * 보유 여부 재조회. `refetch`는 지금 키 하나만 다시 받는데, 상세보기에서 옮겨
- * 다니면 키가 바뀌어 앞서 쓰던 키의 캐시가 남는다. 그 상태로 돌아가면 방금 받은
- * 책이 30초 동안 미보유로 보이므로 키 전체를 무효화한다.
- */
-const refetchBookExists = () =>
-  queryClient.invalidateQueries({ queryKey: ["downloader-book-exists"] });
-
-/**
- * 배치 조회 결과보다 우선하는 로컬 보정값. 삭제 직후 재조회 응답이 오기 전까지
- * "보유중" 배지가 잠깐 더 보이는 사이를 메운다.
- */
-const bookIdOverrides = reactive<Record<number, number | null>>({});
-
-const resolveBookId = (galleryId: number): number | null => {
-  if (galleryId in bookIdOverrides) return bookIdOverrides[galleryId];
-  return bookExistsMap.value?.[galleryId] ?? null;
-};
+const { resolveBookId } = useBookOwnership(galleryIds);
 
 const handleSelectGallery = (gallery: GalleryDto) => {
   selectedGallery.value = gallery;
 };
 
 const handleBookDeleted = (galleryId: number) => {
-  // 삭제된 책의 다운로드 상태 초기화
-  delete downloadStatuses[galleryId];
-  bookIdOverrides[galleryId] = null;
-  refetchBookExists();
+  galleryStatusStore.markDeleted(galleryId);
 };
 
 // 삭제 다이얼로그는 카드가 아니라 페이지가 들고 있습니다.
@@ -633,115 +579,20 @@ watch(
   },
 );
 
-// 큐 상태를 downloadStatuses에 반영하는 함수
-const syncQueueToStatuses = () => {
-  // 완료 행은 카드 상태에 반영하지 않는다. 보유 여부는 Book만 근거로 삼는다
-  const activeQueue = downloadQueueStore.queue.filter(
-    (item) => item.status !== "completed",
-  );
-  const queueGalleryIds = new Set(activeQueue.map((item) => item.gallery_id));
-
-  // 진행 중이 아닌 항목 제거. completed는 방금 끝나 책 조회를 기다리는 값이다
-  Object.keys(downloadStatuses).forEach((galleryIdStr) => {
-    const galleryId = Number(galleryIdStr);
-    if (
-      !queueGalleryIds.has(galleryId) &&
-      downloadStatuses[galleryId]?.status !== "completed"
-    ) {
-      delete downloadStatuses[galleryId];
-    }
-  });
-
-  // 큐에 있는 항목들을 downloadStatuses에 업데이트
-  activeQueue.forEach((queueItem) => {
-    // 큐의 상태를 downloadStatuses에 매핑
-    let mappedStatus: string = queueItem.status;
-
-    // downloading -> progress로 매핑
-    if (queueItem.status === "downloading") {
-      mappedStatus = "progress";
-    }
-
-    if (queueItem.gallery_id === null) return;
-
-    downloadStatuses[queueItem.gallery_id] = {
-      status: mappedStatus,
-      progress: queueItem.progress,
-      error: queueItem.error_message,
-    };
-  });
-};
-
-/**
- * 다운로드 진행 상황 수신. 완료 토스트의 제목은 화면 목록이 아니라 큐에서
- * 찾는다 — 멀리 스크롤했거나 다시 검색했으면 목록에서는 못 찾는다.
- */
-const handleDownloadProgress = (
-  _event: Electron.IpcRendererEvent,
-  { galleryId, status, progress, error }: DownloadProgressEvent,
-) => {
-  downloadStatuses[galleryId] = { status, progress, error };
-
-  if (status === "completed") {
-    // 다시 받은 경우 예전 삭제 보정값이 남아 있으면 안 됩니다
-    delete bookIdOverrides[galleryId];
-    void refetchBookExists().finally(() => {
-      if (downloadStatuses[galleryId]?.status === "completed") {
-        delete downloadStatuses[galleryId];
-      }
-    });
-
-    const queued = downloadQueueStore.queue.find(
-      (item) => item.gallery_id === galleryId,
-    );
-    const title =
-      queued?.gallery_title ??
-      loadedGalleries.value.find((gallery) => gallery.id === galleryId)?.title
-        .display;
-
-    toast.success(
-      title
-        ? `${title}이(가) 다운로드되었습니다.`
-        : "다운로드가 완료되었습니다.",
-    );
-  }
-};
-
-// 큐 업데이트 이벤트 수신 (큐 상태가 변경되면 downloadStatuses에 반영)
-const handleQueueUpdated = () => {
-  downloadQueueStore.fetchQueue().then(() => {
-    syncQueueToStatuses();
-  });
-};
-
 onMounted(() => {
-  // 다운로드 큐 store 초기화
-  downloadQueueStore.initialize();
-
-  // 초기 큐 상태 동기화
-  syncQueueToStatuses();
-
-  ipcRenderer.on("download-progress", handleDownloadProgress);
-  ipcRenderer.on("download-queue-updated", handleQueueUpdated);
-
+  galleryStatusStore.start();
   loadDownloaderConfig();
 });
 
 onActivated(() => {
   loadDownloaderConfig();
   // keep-alive라 다른 화면에서 책을 지우거나 스캔해도 이 캐시는 그대로 남는다
-  if (galleryIds.value.length > 0) void refetchBookExists();
+  if (galleryIds.value.length > 0) void galleryStatusStore.refetchOwnership();
 });
 
 onUnmounted(() => {
-  // 등록한 리스너를 반드시 해제합니다. keep-alive라 평소엔 안 드러나지만
-  // 남겨두면 화면이 다시 만들어질 때마다 중복 수신이 쌓입니다.
-  ipcRenderer.off("download-progress", handleDownloadProgress);
-  ipcRenderer.off("download-queue-updated", handleQueueUpdated);
-
   cancelPendingScroll?.();
   resizeObserver?.disconnect();
-  downloadQueueStore.cleanup();
 });
 
 const handleSearch = () => {

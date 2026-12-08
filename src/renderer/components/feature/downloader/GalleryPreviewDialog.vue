@@ -4,6 +4,10 @@ import { getBook, ipcRenderer } from "@/api";
 import PreviewDialogShell from "@/components/common/PreviewDialogShell.vue";
 import ProxiedImage from "@/components/common/ProxiedImage.vue";
 import { Button } from "@/components/ui/button";
+import {
+  useGalleryDetailsFetcher,
+  useRelatedGalleries,
+} from "@/composables/useGalleryDetails";
 import { resolveCardStatus } from "@/lib/galleryCard";
 import {
   popHistory,
@@ -12,7 +16,6 @@ import {
 } from "@/lib/galleryNavigation";
 import type { Book, GalleryDto } from "@/../types/ipc";
 import { Icon } from "@iconify/vue";
-import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import GalleryPreviewPanel from "./parts/GalleryPreviewPanel.vue";
@@ -28,21 +31,28 @@ const props = withDefaults(
     /** 라이브러리 보유 여부. 다운로더가 화면 단위로 한 번에 조회한 값을 받는다 */
     resolveBookId: (galleryId: number) => number | null;
     downloadPath?: string;
+    /**
+     * 이 창을 연 곳의 제목. 책 정보 창에서 연관 작품으로 넘어왔을 때처럼 돌아갈
+     * 곳이 있으면 이동 경로의 맨 앞에 두고, 거기로 돌아가는 것은 창을 닫는 것이다
+     */
+    originTitle?: string;
   }>(),
   {
     gallery: null,
     downloadPath: "",
+    originTitle: "",
   },
 );
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
-  /** 보유 여부가 필요한 id. 다운로더가 목록 id와 합쳐 한 번에 조회한다 */
+  /** 보유 여부가 필요한 id. 부르는 쪽이 자기 id와 합쳐 한 번에 조회한다 */
   "visible-ids": [ids: number[]];
+  /** 같은 창에서 뷰어로 넘어갈 때. 이 창을 띄운 창까지 닫는 데 쓴다 */
+  "open-book": [];
 }>();
 
 const IDLE: DownloadStatus = { status: "idle" };
-const DETAIL_STALE_TIME = 5 * 60 * 1000;
 
 /** 상세보기 안에서 옮겨 다닌 갤러리. 마지막이 지금 보는 갤러리다 */
 const history = ref<GalleryDto[]>([]);
@@ -86,41 +96,8 @@ const visibleIds = computed(() => {
 
 watch(visibleIds, (ids) => emit("visible-ids", ids), { immediate: true });
 
-const queryClient = useQueryClient();
-
-const fetchGalleryDetails = (id: number) =>
-  queryClient.fetchQuery({
-    queryKey: ["gallery-details", id],
-    queryFn: async () => {
-      const result = await ipcRenderer.invoke("get-gallery-details", id);
-      if (!result.success || !result.data) {
-        throw new Error(result.error || "갤러리 정보를 가져오지 못했습니다.");
-      }
-      return result.data;
-    },
-    staleTime: DETAIL_STALE_TIME,
-  });
-
-/** 지워진 갤러리처럼 일부가 실패해도 나머지는 보여준다. 전부 실패하면 오류로 본다 */
-const relatedQuery = useQuery({
-  queryKey: computed(() => ["gallery-related", galleryId.value]),
-  queryFn: async () => {
-    const ids = current.value?.relatedIds ?? [];
-    const results = await Promise.allSettled(ids.map(fetchGalleryDetails));
-    const galleries = results.flatMap((result) =>
-      result.status === "fulfilled" ? [result.value] : [],
-    );
-    if (ids.length > 0 && galleries.length === 0) {
-      throw new Error("연관 작품을 불러오지 못했습니다.");
-    }
-    return galleries;
-  },
-  enabled: computed(
-    () => props.open && (current.value?.relatedIds.length ?? 0) > 0,
-  ),
-  staleTime: DETAIL_STALE_TIME,
-  retry: false,
-});
+const fetchGalleryDetails = useGalleryDetailsFetcher();
+const relatedQuery = useRelatedGalleries(current, () => props.open);
 
 const navigate = (gallery: GalleryDto) => {
   history.value = pushHistory(history.value, gallery);
@@ -141,8 +118,19 @@ const selectLanguage = async (id: number) => {
   }
 };
 
+const close = () => emit("update:open", false);
+
 const goBack = () => {
+  if (history.value.length <= 1) {
+    close();
+    return;
+  }
   history.value = popHistory(history.value);
+};
+
+const handleOpenBook = () => {
+  close();
+  emit("open-book");
 };
 
 const jumpTo = (index: number) => {
@@ -247,7 +235,7 @@ watch(
     <template #info>
       <!-- 오른쪽 위 닫기 버튼과 겹치지 않게 오른쪽을 비워 둔다 -->
       <div
-        v-if="history.length > 1"
+        v-if="history.length > 1 || originTitle"
         class="text-muted-foreground mb-3 flex items-center gap-2 pr-8 text-xs"
       >
         <Button variant="outline" size="sm" class="h-7 gap-1.5" @click="goBack">
@@ -259,6 +247,19 @@ watch(
           class="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap"
           aria-label="이동 경로"
         >
+          <template v-if="originTitle">
+            <button
+              type="button"
+              class="hover:text-foreground max-w-56 truncate hover:underline"
+              @click="close"
+            >
+              {{ originTitle }}
+            </button>
+            <Icon
+              icon="solar:alt-arrow-right-linear"
+              class="h-3 w-3 shrink-0"
+            />
+          </template>
           <template v-for="(item, index) in history" :key="index">
             <span
               v-if="index === history.length - 1"
@@ -295,7 +296,7 @@ watch(
         :related-failed="relatedQuery.isError.value"
         :resolve-status="resolveStatus"
         :resolve-book-id="resolveBookId"
-        @open-book="emit('update:open', false)"
+        @open-book="handleOpenBook"
         @navigate="navigate"
         @select-language="selectLanguage"
       />

@@ -307,7 +307,7 @@ app.whenReady().then(async () => {
   registerConfigHandlers();
   registerDirectoryHandlers();
   registerDownloaderHandlers();
-  registerDownloadQueueHandlers(mainWindow);
+  registerDownloadQueueHandlers();
   registerEtcHandlers(mainWindow);
   registerDebugDataHandlers();
   registerFeedbackHandlers();

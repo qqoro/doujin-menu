@@ -4,7 +4,7 @@ import { SortType } from "node-hitomi";
 import path from "path";
 import { pathToFileURL } from "url";
 import { console } from "../main.js";
-import { sendTo } from "../utils/broadcast.js";
+import { broadcast } from "../utils/broadcast.js";
 import { buildGalleryDownloadPath } from "../utils/index.js";
 import { store as configStore } from "./configHandler.js";
 import { finalizeDownload } from "../services/download/finalize.js";
@@ -298,23 +298,19 @@ export const handleGetGalleryImageUrls = async (galleryId: number) => {
   }
 };
 
-export const handleDownloadGallery = async (
-  event: Electron.IpcMainInvokeEvent,
-  {
-    galleryId,
-    downloadPath,
-    queueId,
-    shouldCancel,
-  }: {
-    galleryId: number;
-    downloadPath: string;
-    queueId?: number;
-    shouldCancel?: () => boolean; // 취소 확인 함수
-  },
-) => {
-  const webContents = event.sender;
+export const handleDownloadGallery = async ({
+  galleryId,
+  downloadPath,
+  queueId,
+  shouldCancel,
+}: {
+  galleryId: number;
+  downloadPath: string;
+  queueId?: number;
+  shouldCancel?: () => boolean; // 취소 확인 함수
+}) => {
   try {
-    sendTo(webContents, "download-progress", {
+    broadcast("download-progress", {
       galleryId,
       status: "starting",
     });
@@ -373,7 +369,7 @@ export const handleDownloadGallery = async (
       },
       shouldCancel,
       onProgress: async (downloaded, total) => {
-        sendTo(webContents, "download-progress", {
+        broadcast("download-progress", {
           galleryId,
           status: "progress",
           progress: Math.round((downloaded / total) * 100),
@@ -399,7 +395,7 @@ export const handleDownloadGallery = async (
 
     await finalizeDownload(galleryDownloadPath);
 
-    sendTo(webContents, "download-progress", {
+    broadcast("download-progress", {
       galleryId,
       status: "completed",
     });
@@ -408,7 +404,7 @@ export const handleDownloadGallery = async (
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`Error downloading gallery ${galleryId}:`, error);
-    sendTo(webContents, "download-progress", {
+    broadcast("download-progress", {
       galleryId,
       status: "failed",
       error: message,
@@ -496,8 +492,8 @@ export async function registerDownloaderHandlers() {
     handleGetGalleryImageUrls(galleryId),
   );
   // 작품 다운로드 핸들러
-  ipcMain.handle("download-gallery", (event, params) =>
-    handleDownloadGallery(event, params),
+  ipcMain.handle("download-gallery", (_event, params) =>
+    handleDownloadGallery(params),
   );
   // 임시 썸네일 다운로드 핸들러
   ipcMain.handle("download-temp-thumbnail", (_event, params) =>

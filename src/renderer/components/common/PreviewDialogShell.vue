@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { usePreviewViewMode } from "@/composables/usePreviewViewMode";
 import { useWindowEvent } from "@/composables/useWindowEvent";
+import { enterDialog, isTopDialog, leaveDialog } from "@/lib/dialogStack";
 import { Icon } from "@iconify/vue";
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 
@@ -52,6 +53,8 @@ const dialogOpen = computed({
   set: (value) => emit("update:open", value),
 });
 
+const dialogId = Symbol("preview-dialog");
+
 /** 크게 보고 있는 페이지. null이면 닫힘 */
 const lightboxIndex = ref<number | null>(null);
 
@@ -70,7 +73,8 @@ const handleEscape = (event: KeyboardEvent) => {
  * 기본 동작을 막지 않으면 모달 뒤의 화면이 라우터 기록을 따라 이전 페이지로 넘어간다.
  */
 const handleMouseBack = (event: MouseEvent) => {
-  if (!props.open || event.button !== 3) return;
+  // 겹쳐 떠 있으면 맨 위 창만 물러난다. 아래 창까지 반응하면 한 번에 둘 다 닫힌다
+  if (!props.open || !isTopDialog(dialogId) || event.button !== 3) return;
   event.preventDefault();
   if (event.type !== "mouseup") return;
 
@@ -138,9 +142,11 @@ watch(
   (open) => {
     lightboxIndex.value = null;
     if (open) {
+      enterDialog(dialogId);
       loadedImages.value.clear();
       nextTick(initObserver);
     } else {
+      leaveDialog(dialogId);
       disconnectObserver();
     }
   },
@@ -161,7 +167,10 @@ watch(viewMode, () => {
   if (props.open && props.urls.length > 0) nextTick(initObserver);
 });
 
-onUnmounted(disconnectObserver);
+onUnmounted(() => {
+  leaveDialog(dialogId);
+  disconnectObserver();
+});
 </script>
 
 <template>
