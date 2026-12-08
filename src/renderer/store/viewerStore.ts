@@ -4,7 +4,8 @@ import { watchDebounced } from "@vueuse/core";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
-import type { FilterParams } from "../../types/ipc";
+import { remotePageUrls } from "@/lib/remotePage";
+import type { FilterParams, GalleryDto } from "../../types/ipc";
 import {
   nextSortBy,
   toggledSortOrder,
@@ -18,6 +19,14 @@ export const useViewerStore = defineStore("viewer", () => {
   const router = useRouter();
   // State
   const bookId = ref<number | null>(null);
+  /**
+   * 받지 않은 히토미 갤러리를 보는 중이면 그 갤러리. 이때 bookId는 null이라
+   * 읽던 위치 저장·다음 책·즐겨찾기 같은 책 전용 동작은 스스로 빠진다.
+   */
+  const gallery = ref<GalleryDto | null>(null);
+  const galleryId = ref<number | null>(null);
+  /** 갤러리 페이지별 크기. 받기 전에 자리 높이를 잡는 데 쓴다 */
+  const pageSizes = ref<{ width: number; height: number }[]>([]);
   const filterParams = ref<FilterParams | null>(null);
   const bookTitle = ref<string | null>(null);
   const is_favorite = ref(false);
@@ -112,6 +121,15 @@ export const useViewerStore = defineStore("viewer", () => {
       return null;
     return pagePaths.value[pageNum - 1];
   });
+
+  /** 페이지의 가로/세로 비율. 크기를 모르면(로컬 책) undefined */
+  function pageRatio(pageNum: number | null): number | undefined {
+    if (!pageNum) return undefined;
+    const size = pageSizes.value[pageNum - 1];
+    return size && size.width > 0 && size.height > 0
+      ? size.width / size.height
+      : undefined;
+  }
 
   // Actions
   function showToastMessage(message: string, duration = 1000) {
@@ -325,7 +343,7 @@ export const useViewerStore = defineStore("viewer", () => {
     // 다시 정렬돼 제자리로 돌아오고, 아래 분기에 영영 닿지 못한다
     if (newPage <= totalPages.value) {
       goToPage(newPage);
-    } else if (isAutoNextBook.value) {
+    } else if (isAutoNextBook.value && bookId.value !== null) {
       loadNextBook();
     } else {
       showToastMessage("마지막 페이지입니다.");
@@ -558,6 +576,9 @@ export const useViewerStore = defineStore("viewer", () => {
     // 웹툰 태그로 인한 자동 전환이었다면 원래 설정 복원
     restoreReadingMode();
     bookId.value = null;
+    gallery.value = null;
+    galleryId.value = null;
+    pageSizes.value = [];
     bookTitle.value = null;
     pagePaths.value = [];
     currentPage.value = 1;
@@ -638,6 +659,87 @@ export const useViewerStore = defineStore("viewer", () => {
     }
   }
 
+  /** 웹툰 태그가 붙은 작품이면 웹툰 모드로 바꾼다. 원래 모드는 나갈 때 되돌린다 */
+  function switchToWebtoonIfTagged(tagNames: string[]) {
+    const hasWebtoonTag = tagNames.some((name) => {
+      const lowered = name.toLowerCase();
+      return lowered === "webtoon" || lowered === "웹툰";
+    });
+    if (!hasWebtoonTag || readingMode.value === "webtoon") return;
+
+    originalReadingMode.value = readingMode.value;
+    wasAutoSwitched.value = true;
+    readingMode.value = "webtoon";
+    // 웹툰 모드에서는 더블 페이지 비활성화
+    if (viewerDoublePageView.value) {
+      viewerDoublePageView.value = false;
+    }
+  }
+
+  /** 받지 않은 히토미 갤러리를 연다. 주소는 부르는 쪽(라우트)이 이미 맞춰 둔다 */
+  async function loadGallery(_galleryId: number) {
+    if (galleryId.value === _galleryId && pagePaths.value.length > 0) {
+      return;
+    }
+
+    // 책에서 넘어왔으면 그 책의 읽던 위치를 먼저 저장한다
+    await updateCurrentPageInDb();
+    restoreReadingMode();
+
+    const wasAutoPlaying = isAutoPlay.value;
+    _stopAutoPlayCore();
+
+    loading.value = true;
+    error.value = null;
+    bookId.value = null;
+    filterParams.value = null;
+    is_favorite.value = false;
+    gallery.value = null;
+    galleryId.value = _galleryId;
+    pageSizes.value = [];
+    pagePaths.value = [];
+    totalPages.value = 0;
+    currentPage.value = 1;
+
+    // 응답을 기다리는 사이 다른 작품을 열었으면 그 응답은 버린다
+    const isStale = () => galleryId.value !== _galleryId;
+
+    try {
+      const [details, sizes] = await Promise.all([
+        ipcRenderer.invoke("get-gallery-details", _galleryId),
+        ipcRenderer.invoke("get-gallery-page-sizes", _galleryId),
+      ]);
+      if (isStale()) return;
+      if (!details.success || !details.data) {
+        throw new Error(details.error || "갤러리 정보를 가져오지 못했습니다.");
+      }
+
+      gallery.value = details.data;
+      // 크기를 못 받아도 볼 수는 있다. 자리 높이만 어림값이 된다
+      pageSizes.value = sizes.success ? (sizes.data ?? []) : [];
+      pagePaths.value = remotePageUrls(_galleryId, details.data.pageCount);
+      totalPages.value = pagePaths.value.length;
+      bookTitle.value = details.data.title.display;
+
+      switchToWebtoonIfTagged(details.data.tags.map((tag) => tag.name));
+    } catch (e) {
+      if (isStale()) return;
+      error.value = (e as Error).message || "Failed to load gallery.";
+      console.error(error.value);
+      showToastMessage(
+        `작품을 불러오는 데 실패했습니다: ${error.value!}`,
+        5000,
+      );
+    } finally {
+      if (!isStale()) {
+        loading.value = false;
+        if (wasAutoPlaying) {
+          _startAutoPlayCore();
+        }
+      }
+    }
+  }
+
   async function loadBook(_bookId: number, _filterParams?: FilterParams) {
     if (bookId.value === _bookId && pagePaths.value.length > 0) {
       return;
@@ -665,6 +767,9 @@ export const useViewerStore = defineStore("viewer", () => {
     loading.value = true;
     error.value = null;
     bookId.value = _bookId;
+    gallery.value = null;
+    galleryId.value = null;
+    pageSizes.value = [];
     if (_filterParams) {
       filterParams.value = _filterParams;
     }
@@ -686,23 +791,7 @@ export const useViewerStore = defineStore("viewer", () => {
       // 웹툰 태그가 있는지 확인하고 자동 전환
       const bookData = await getBook(_bookId);
       if (bookData) {
-        const tags = bookData.tags || [];
-        const hasWebtoonTag = tags.some(
-          (tag) =>
-            tag.name.toLowerCase() === "webtoon" ||
-            tag.name.toLowerCase() === "웹툰",
-        );
-
-        // 웹툰 태그가 있고, 현재 웹툰 모드가 아니며, 이전에 자동 전환하지 않았다면
-        if (hasWebtoonTag && readingMode.value !== "webtoon") {
-          originalReadingMode.value = readingMode.value;
-          wasAutoSwitched.value = true;
-          readingMode.value = "webtoon";
-          // 웹툰 모드에서는 더블 페이지 비활성화
-          if (viewerDoublePageView.value) {
-            viewerDoublePageView.value = false;
-          }
-        }
+        switchToWebtoonIfTagged((bookData.tags || []).map((tag) => tag.name));
       }
 
       if (viewerRestoreLastSession.value) {
@@ -787,6 +876,12 @@ export const useViewerStore = defineStore("viewer", () => {
 
   return {
     bookId,
+    gallery,
+    galleryId,
+    pageRatio,
+    leftPage,
+    rightPage,
+    loadGallery,
     bookTitle,
     pagePaths,
     currentPage,

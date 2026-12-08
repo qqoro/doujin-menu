@@ -13,6 +13,20 @@ vi.mock("../../../../src/main/utils/bookPage.js", () => ({
   ),
 }));
 
+vi.mock("../../../../src/main/services/hitomi/remotePages.js", () => ({
+  remotePages: {
+    servePage: vi.fn(
+      async (galleryId: number, pageIndex: number) =>
+        new Response(new Uint8Array([galleryId % 256, pageIndex]), {
+          headers: {
+            "Content-Type": "image/webp",
+            "Cache-Control": "private, max-age=86400",
+          },
+        }),
+    ),
+  },
+}));
+
 import {
   captureIpcHandlers,
   resetIpcRegistryForTest,
@@ -279,6 +293,23 @@ describe("startWebServer", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(
       new Uint8Array([9]),
     );
+  });
+
+  it("받지 않은 갤러리의 페이지는 원격 페이지 서비스로 넘긴다", async () => {
+    const res = await fetch(`${base}/media/page/hitomi/300/4?retry=2`, {
+      headers: { cookie: COOKIE },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/webp");
+    expect(res.headers.get("cache-control")).toBe("private, max-age=86400");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(
+      new Uint8Array([300 % 256, 4]),
+    );
+  });
+
+  it("원격 페이지도 연결된 기기만 받을 수 있다", async () => {
+    const res = await fetch(`${base}/media/page/hitomi/300/4`);
+    expect(res.status).toBe(401);
   });
 
   it("허용 폴더의 파일은 내보내고 밖의 파일은 404", async () => {

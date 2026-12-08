@@ -75,6 +75,12 @@ const routes: RouteRecordRaw[] = [
     name: "Viewer",
     component: Viewer,
   },
+  // 받지 않은 히토미 갤러리를 바로 본다. 책 id와 겹치지 않게 경로를 한 칸 더 둔다
+  {
+    path: "/viewer/hitomi/:galleryId",
+    name: "GalleryViewer",
+    component: Viewer,
+  },
 ];
 
 export const router = createRouter({

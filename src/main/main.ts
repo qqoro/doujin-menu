@@ -56,6 +56,11 @@ import { registerUpdaterHandlers } from "./updater.js";
 import { broadcastWeb, sendTo } from "./utils/broadcast.js";
 import { openExternalIfAllowed } from "./utils/externalLink.js";
 import { serveBookPage } from "./utils/bookPage.js";
+import { remotePages } from "./services/hitomi/remotePages.js";
+import {
+  parseRemotePagePath,
+  REMOTE_PAGE_HOST,
+} from "./services/hitomi/remotePageService.js";
 import { captureIpcHandlers } from "./web/ipcRegistry.js";
 import {
   initMobileWeb,
@@ -294,6 +299,11 @@ app.whenReady().then(async () => {
   // createWindow()보다 반드시 먼저 등록해야 한다.
   protocol.handle("doujin-menu", async (request) => {
     const url = new URL(request.url);
+    if (url.hostname === REMOTE_PAGE_HOST) {
+      const target = parseRemotePagePath(url.pathname);
+      if (!target) return new Response("Invalid URL", { status: 400 });
+      return remotePages.servePage(target.galleryId, target.pageIndex);
+    }
     const bookId = parseInt(url.hostname); // URL의 호스트 부분을 bookId로 사용
     const pageIndex = parseInt(url.pathname.substring(1)); // URL의 경로 부분을 페이지 인덱스로 사용 (선행 / 제거)
     return serveBookPage(bookId, pageIndex);

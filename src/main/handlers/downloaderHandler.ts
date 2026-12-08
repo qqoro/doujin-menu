@@ -17,6 +17,7 @@ import {
   toDownloadNameSource,
   toGalleryDto,
 } from "../services/hitomi/gallery.js";
+import { remotePages } from "../services/hitomi/remotePages.js";
 import { parseTags } from "../services/hitomi/tags.js";
 import type { Tag } from "node-hitomi";
 
@@ -286,14 +287,12 @@ export const handleGetGalleryDetails = async (galleryId: number) => {
   }
 };
 
-export const handleGetGalleryImageUrls = async (galleryId: number) => {
+export const handleGetGalleryPageSizes = async (galleryId: number) => {
   try {
-    const gallery = await hitomi.galleries.retrieve(galleryId);
-
-    return { success: true, data: await resolveImageUrls(gallery) };
+    return { success: true, data: await remotePages.getPageSizes(galleryId) };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(`Error getting image URLs for gallery ${galleryId}:`, error);
+    console.error(`Error getting page sizes for gallery ${galleryId}:`, error);
     return { success: false, error: message };
   }
 };
@@ -487,9 +486,8 @@ export async function registerDownloaderHandlers() {
   ipcMain.handle("get-gallery-details", (_event, galleryId) =>
     handleGetGalleryDetails(galleryId),
   );
-  // 갤러리 이미지 URL 목록 조회 핸들러
-  ipcMain.handle("get-gallery-image-urls", (_event, galleryId) =>
-    handleGetGalleryImageUrls(galleryId),
+  ipcMain.handle("get-gallery-page-sizes", (_event, galleryId) =>
+    handleGetGalleryPageSizes(galleryId),
   );
   // 작품 다운로드 핸들러
   ipcMain.handle("download-gallery", (_event, params) =>

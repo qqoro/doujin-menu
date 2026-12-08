@@ -24,13 +24,14 @@ export const resolveThumbnailUrl = async (gallery: Gallery): Promise<string> =>
     await gallery.files[0].resolveUrl(DOWNLOAD_EXTENSION, ThumbnailSize.Big),
   );
 
+/** 페이지 한 장의 원본 URL입니다 */
+export const resolvePageUrl = async (
+  file: Gallery["files"][number],
+): Promise<string> => toHttpsUrl(await file.resolveUrl(DOWNLOAD_EXTENSION));
+
 /** 갤러리의 모든 페이지 원본 URL입니다. 페이지 순서를 그대로 지킵니다 */
 export const resolveImageUrls = (gallery: Gallery): Promise<string[]> =>
-  Promise.all(
-    gallery.files.map(async (file) =>
-      toHttpsUrl(await file.resolveUrl(DOWNLOAD_EXTENSION)),
-    ),
-  );
+  Promise.all(gallery.files.map(resolvePageUrl));
 
 /** 폴더명 패턴에 넘길 재료만 추립니다 */
 export const toDownloadNameSource = (gallery: Gallery): DownloadNameSource => ({

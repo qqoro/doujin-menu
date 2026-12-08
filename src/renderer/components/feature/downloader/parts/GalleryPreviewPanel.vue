@@ -62,12 +62,18 @@ const {
   isDownloading,
   isDownloadCompleted,
   handleOpenBook,
+  handleReadNow,
   handleDownload,
 } = useGalleryCard(props);
 
 const handleRead = (event: MouseEvent) => {
   handleOpenBook(event);
   // Ctrl/Cmd 클릭은 새 창으로 열리므로 미리보기를 그대로 둔다
+  if (!event.ctrlKey && !event.metaKey) emit("open-book");
+};
+
+const handleReadNowClick = (event: MouseEvent) => {
+  handleReadNow(event);
   if (!event.ctrlKey && !event.metaKey) emit("open-book");
 };
 </script>
@@ -160,6 +166,10 @@ const handleRead = (event: MouseEvent) => {
             "
           ></div>
         </div>
+        <Button variant="outline" @click="handleReadNowClick">
+          <Icon icon="solar:book-bold-duotone" class="h-4 w-4" />
+          바로보기
+        </Button>
         <Button :disabled="isDownloading" @click="handleDownload">
           <Icon icon="solar:download-bold-duotone" class="h-4 w-4" />
           {{ cardStatus.buttonLabel }}

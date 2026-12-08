@@ -8,7 +8,9 @@ import {
   ipcRenderer,
   openWithExternalProgram,
 } from "@/api";
+import PageImage from "@/components/common/PageImage.vue";
 import BookInfoDialog from "@/components/feature/BookInfoDialog.vue";
+import ViewerGalleryDownload from "@/components/feature/viewer/ViewerGalleryDownload.vue";
 import ViewerHelpDialog from "@/components/feature/viewer/ViewerHelpDialog.vue";
 import {
   AlertDialog,
@@ -43,6 +45,7 @@ import { usePermanentDelete } from "@/composables/usePermanentDelete";
 import { useWakeLock } from "@/composables/useWakeLock";
 import { useWindowEvent } from "@/composables/useWindowEvent";
 import { readLastInterval, writeLastInterval } from "@/lib/autoPlayPrefs";
+import { pagesToPreload } from "@/lib/remotePage";
 import { IS_REMOTE } from "@/lib/runtime";
 import { hasOpenDialog } from "@/lib/utils";
 import { classifyTap } from "@/lib/viewerTouch";
@@ -52,7 +55,14 @@ import { Icon } from "@iconify/vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useThrottleFn } from "@vueuse/core";
 import { storeToRefs } from "pinia";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  type ComponentPublicInstance,
+} from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 
@@ -74,6 +84,10 @@ const pendingHistoryBookId = ref<number | null>(null);
 
 const {
   bookId,
+  gallery,
+  galleryId,
+  leftPage,
+  rightPage,
   currentPage,
   totalPages,
   currentImageUrl,
@@ -105,6 +119,17 @@ const {
 } = storeToRefs(store);
 
 const { screenRotation } = storeToRefs(uiStore);
+
+/** 받지 않은 갤러리를 보는 중인지. 책 전용 버튼을 감추는 데 쓴다 */
+const isGallery = computed(() => galleryId.value !== null);
+
+/** 원격 페이지는 네트워크가 돌아오면 다시 받아야 하므로 계속 재시도한다 */
+const pageRetries = computed(() => (isGallery.value ? Infinity : 0));
+
+/** 크기를 모르는 페이지의 자리 비율(가로/세로) */
+const PLACEHOLDER_RATIO = 2 / 3;
+const ratioOf = (pageNum: number | null) =>
+  store.pageRatio(pageNum) ?? PLACEHOLDER_RATIO;
 
 const { data: book } = useQuery({
   queryKey: [bookId, is_favorite],
@@ -202,7 +227,10 @@ const rotationStyle = computed(() => {
 const viewerArea = ref<HTMLElement | null>(null);
 const screenRef = ref<HTMLElement | null>(null);
 const webtoonRef = ref<HTMLElement | null>(null);
-const webtoonImageRef = ref<HTMLElement[] | null>(null);
+const webtoonImageRef = ref<ComponentPublicInstance[] | null>(null);
+const webtoonImages = computed(() =>
+  (webtoonImageRef.value ?? []).map((image) => image.$el as HTMLElement),
+);
 
 const showCursor = ref(true);
 const showControls = ref(true);
@@ -434,15 +462,10 @@ const handleMouseMoveForDrag = (e: MouseEvent) => {
 // 웹툰 모드 스크롤 위치 추적 및 페이지 업데이트
 const handleScroll = useThrottleFn(
   () => {
-    if (
-      readingMode.value !== "webtoon" ||
-      !webtoonRef.value ||
-      !webtoonImageRef.value
-    )
-      return;
+    if (readingMode.value !== "webtoon" || !webtoonRef.value) return;
 
     const scrollTop = webtoonRef.value.scrollTop;
-    const images = webtoonImageRef.value;
+    const images = webtoonImages.value;
     let newCurrentPage = 1;
 
     // 컨테이너에 걸린 zoom은 scrollTop에는 반영되지만 offsetTop에는 반영되지
@@ -477,9 +500,37 @@ const handleScroll = useThrottleFn(
   true,
 );
 
-watch(webtoonImageRef, (newRef) => {
-  images.value = newRef;
+watch(webtoonImages, (elements) => {
+  images.value = elements;
 });
+
+/** 페이지 모드에서 미리 받아 두는 장 수 */
+const PRELOAD_AHEAD = 3;
+// 참조를 놓으면 받던 요청이 버려질 수 있어 다음 갱신까지 들고 있는다
+const preloadedPages: HTMLImageElement[] = [];
+
+// 로컬 책은 디스크에서 바로 읽으므로 원격일 때만 미리 받는다. 웹툰 모드는
+// 화면 근처 이미지를 브라우저가 알아서 받는다
+watch(
+  [currentPage, pagePaths, readingMode, viewerDoublePageView, galleryId],
+  () => {
+    preloadedPages.length = 0;
+    if (galleryId.value === null || readingMode.value === "webtoon") return;
+
+    const ahead = viewerDoublePageView.value
+      ? PRELOAD_AHEAD * 2
+      : PRELOAD_AHEAD;
+    for (const page of pagesToPreload(
+      currentPage.value,
+      totalPages.value,
+      ahead,
+    )) {
+      const image = new Image();
+      image.src = pagePaths.value[page - 1];
+      preloadedPages.push(image);
+    }
+  },
+);
 
 // bookId 변경 감지 (책이 로드될 때)
 watch(bookId, (newBookId) => {
@@ -529,6 +580,16 @@ watch(
   },
 );
 
+// 책의 연관 작품에서 "바로보기"를 누르면 같은 컴포넌트가 갤러리 주소로 옮겨 온다
+watch(
+  () => route.params.galleryId,
+  (id) => {
+    const nextGalleryId = Number(id);
+    if (route.name !== "GalleryViewer" || !nextGalleryId) return;
+    store.loadGallery(nextGalleryId);
+  },
+);
+
 onMounted(async () => {
   isNewWindow.value = await apiIsNewWindow();
   // 새 창 모드일 때 최대화 상태 동기화
@@ -538,7 +599,10 @@ onMounted(async () => {
   const bookId = Number(route.params.id);
   const filterParams = parseRouteFilter();
 
-  if (bookId) {
+  if (route.name === "GalleryViewer") {
+    const remoteGalleryId = Number(route.params.galleryId);
+    if (remoteGalleryId) store.loadGallery(remoteGalleryId);
+  } else if (bookId) {
     store.loadBook(bookId, filterParams);
     // 초기 로드 시에도 대기 상태로 설정 (페이지가 로드되면 자동으로 기록됨)
     pendingHistoryBookId.value = bookId;
@@ -601,6 +665,7 @@ useKeybindings(
       }
     },
     "viewer:delete-book": () => {
+      if (!bookId.value) return;
       isDeleteDialogOpen.value = true;
     },
     "viewer:toggle-favorite": () => {
@@ -765,7 +830,8 @@ useKeybindings(
                   창 닫기 <kbd>Esc</kbd>
                 </p>
                 <p v-else class="flex items-center gap-1">
-                  라이브러리로 돌아가기 <kbd>Esc</kbd>
+                  {{ isGallery ? "돌아가기" : "라이브러리로 돌아가기" }}
+                  <kbd>Esc</kbd>
                 </p>
               </TooltipContent>
             </Tooltip>
@@ -819,7 +885,7 @@ useKeybindings(
                 </TooltipContent>
               </Tooltip>
             </div>
-            <Tooltip>
+            <Tooltip v-if="!isGallery">
               <TooltipTrigger as-child>
                 <Button
                   variant="ghost"
@@ -868,7 +934,7 @@ useKeybindings(
                 </div>
               </TooltipContent>
             </Tooltip>
-            <Tooltip>
+            <Tooltip v-if="!isGallery">
               <TooltipTrigger as-child>
                 <Button
                   variant="ghost"
@@ -888,7 +954,7 @@ useKeybindings(
               </TooltipContent>
             </Tooltip>
             <!-- 랜덤 책 버튼 -->
-            <Tooltip>
+            <Tooltip v-if="!isGallery">
               <TooltipTrigger as-child>
                 <Button
                   variant="ghost"
@@ -904,7 +970,8 @@ useKeybindings(
                 <p class="flex items-center gap-1">랜덤 책 <kbd>\</kbd></p>
               </TooltipContent>
             </Tooltip>
-            <Tooltip>
+            <ViewerGalleryDownload v-if="gallery" :gallery="gallery" />
+            <Tooltip v-if="!isGallery">
               <TooltipTrigger as-child>
                 <Button
                   variant="ghost"
@@ -1050,7 +1117,7 @@ useKeybindings(
         <p class="mt-2">오류: {{ error }}</p>
       </div>
 
-      <img
+      <PageImage
         v-if="
           !viewerDoublePageView &&
           (readingMode === 'ltr' || readingMode === 'rtl') &&
@@ -1060,6 +1127,9 @@ useKeybindings(
         :alt="`Page ${currentPage}`"
         :class="imageClasses"
         :style="imageStyle"
+        placeholder-class="h-full"
+        :ratio="ratioOf(currentPage)"
+        :retries="pageRetries"
       />
 
       <div
@@ -1067,17 +1137,23 @@ useKeybindings(
         class="flex h-full w-full items-center justify-center"
         :style="imageStyle"
       >
-        <img
+        <PageImage
           v-if="leftPageUrl"
           :src="leftPageUrl"
           alt="Left Page"
           :class="doublePageImageClasses"
+          placeholder-class="h-full"
+          :ratio="ratioOf(leftPage)"
+          :retries="pageRetries"
         />
-        <img
+        <PageImage
           v-if="rightPageUrl"
           :src="rightPageUrl"
           alt="Right Page"
           :class="doublePageImageClasses"
+          placeholder-class="h-full"
+          :ratio="ratioOf(rightPage)"
+          :retries="pageRetries"
         />
       </div>
 
@@ -1095,14 +1171,21 @@ useKeybindings(
           class="flex flex-col items-center"
           :style="{ width: '1024px', zoom: zoomLevel / 100 }"
         >
-          <img
+          <!--
+            비율로 자리 높이를 먼저 잡아야 지연 로딩이 듣는다. 높이가 0이면 전
+            페이지가 화면 안에 있는 것으로 잡혀 한꺼번에 받는다
+          -->
+          <PageImage
             v-for="(path, index) in pagePaths"
             ref="webtoonImageRef"
             :key="path"
+            lazy
             :src="path"
             :alt="`Page ${index + 1}`"
             :data-page-num="index + 1"
             class="mb-1 w-full"
+            :ratio="ratioOf(index + 1)"
+            :retries="pageRetries"
           />
         </div>
       </div>
@@ -1212,7 +1295,9 @@ useKeybindings(
         </TooltipProvider>
         <!-- 읽기 & 자동넘김 설정 -->
         <div class="flex items-center gap-1">
-          <TooltipProvider v-if="externalProgramPath && !IS_REMOTE">
+          <TooltipProvider
+            v-if="externalProgramPath && !IS_REMOTE && !isGallery"
+          >
             <Tooltip>
               <TooltipTrigger as-child>
                 <Button
@@ -1233,7 +1318,7 @@ useKeybindings(
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
-          <TooltipProvider>
+          <TooltipProvider v-if="!isGallery">
             <Tooltip>
               <TooltipTrigger as-child>
                 <Button

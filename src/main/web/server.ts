@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "http";
 import path from "path";
 import type { MobileRoute } from "../../types/ipc.js";
+import { remotePages } from "../services/hitomi/remotePages.js";
 import { serveBookPage } from "../utils/bookPage.js";
 import { imageMimeType } from "../utils/imageFiles.js";
 import { addWebClient, createWebSender } from "./eventHub.js";
@@ -254,15 +255,13 @@ export function startWebServer(
     });
   };
 
-  const handleBookPage = async (
-    res: ServerResponse,
-    bookId: string,
-    index: string,
-  ) => {
-    const page = await serveBookPage(parseInt(bookId), parseInt(index));
+  /** 프로토콜 핸들러와 같은 응답을 HTTP로 옮긴다 */
+  const sendPage = async (res: ServerResponse, page: Response) => {
     const headers: Record<string, string> = {};
-    const contentType = page.headers.get("content-type");
-    if (contentType) headers["Content-Type"] = contentType;
+    for (const name of ["content-type", "cache-control"]) {
+      const value = page.headers.get(name);
+      if (value) headers[name] = value;
+    }
     res.writeHead(page.status, headers);
     res.end(Buffer.from(await page.arrayBuffer()));
   };
@@ -381,7 +380,22 @@ export function startWebServer(
       }
       const pageMatch = /^\/media\/page\/(\d+)\/(\d+)$/.exec(pathname);
       if (pageMatch) {
-        return handleBookPage(res, pageMatch[1], pageMatch[2]);
+        return sendPage(
+          res,
+          await serveBookPage(parseInt(pageMatch[1]), parseInt(pageMatch[2])),
+        );
+      }
+      const remoteMatch = /^\/media\/page\/hitomi\/(\d+)\/(\d+)$/.exec(
+        pathname,
+      );
+      if (remoteMatch) {
+        return sendPage(
+          res,
+          await remotePages.servePage(
+            Number(remoteMatch[1]),
+            Number(remoteMatch[2]),
+          ),
+        );
       }
       if (pathname === "/media/file") {
         return handleMediaFile(res, url.searchParams.get("path") ?? "");

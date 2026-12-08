@@ -68,12 +68,14 @@ import {
   type SelectionEntry,
 } from "@/lib/gallerySelection";
 import { LANGUAGE_OPTIONS, withLanguage } from "@/lib/subscriptionQuery";
+import { useDownloaderSessionStore } from "@/store/downloaderSessionStore";
 import { useDownloadQueueStore } from "@/store/downloadQueueStore";
 import { useGalleryStatusStore } from "@/store/galleryStatusStore";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useUiStore } from "@/store/uiStore";
 import { IS_REMOTE } from "@/lib/runtime";
 import { Icon } from "@iconify/vue";
+import { storeToRefs } from "pinia";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useVirtualizer } from "@tanstack/vue-virtual";
 import { useThrottleFn } from "@vueuse/core";
@@ -81,6 +83,7 @@ import type { GalleryDto } from "@/../types/ipc";
 import { AcceptableValue } from "reka-ui";
 import {
   computed,
+  nextTick,
   onActivated,
   onDeactivated,
   onMounted,
@@ -186,7 +189,10 @@ const downloadQueueStore = useDownloadQueueStore();
 
 const subscriptionStore = useSubscriptionStore();
 
-const searchKey = ref(0); // 검색 트리거를 위한 키
+// 조회 중인 탭·검색 조건은 뷰어에 다녀와도 남도록 스토어가 들고 있다
+const { activeTab, searchKey, committedSearch } = storeToRefs(
+  useDownloaderSessionStore(),
+);
 const blacklistTags = ref<string[]>([]);
 
 // 미리보기 다이얼로그 관련 상태
@@ -196,13 +202,6 @@ const selectedGallery = ref<GalleryDto>();
 /** 현재 보고 있는 PAGE 단위 구간 (0-based). offset·shownCount는 여기서 유도된다 */
 const currentPage = ref(0);
 
-/**
- * 검색 / 구독 탭. 툴바만 갈리고 결과 목록은 두 탭이 공유한다.
- *
- * get-subscription-feed의 응답 모양을 search-galleries와 같게 맞춰 두었기 때문에
- * (total·generation 포함) 청크·가상 스크롤·좌표계 로직을 그대로 쓴다.
- */
-const activeTab = ref<"search" | "subscription">("search");
 const isSubscriptionTab = computed(() => activeTab.value === "subscription");
 
 /** 구독 피드 재조회 트리거. 폴링 결과가 오거나 수동 새로고침을 하면 올린다 */
@@ -227,19 +226,6 @@ const isSourceReady = computed(
 const finalSearchQuery = computed(() =>
   withLanguage(downloaderLanguage.value, searchQuery.value),
 );
-
-/**
- * 검색 버튼을 누른 시점의 조회 조건. 모든 조회는 이것만 읽는다.
- *
- * queryFn이 입력값을 직접 읽으면 검색어가 queryKey에 없는데 값만 바뀌므로, 그
- * 뒤에 새로 페칭되는 청크만 새 검색어로 조회되어 한 화면에 두 검색 결과가
- * 섞인다. queryKey에 검색어를 넣으면 타이핑 한 글자마다 재검색이 되므로, 키에
- * 넣는 대신 버튼을 누른 시점에 값을 못박는다.
- */
-const committedSearch = ref<{
-  query: string;
-  popularity: typeof downloaderPopularity.value;
-}>({ query: "", popularity: "" });
 
 /**
  * 입력값이 아직 조회에 반영되지 않은 상태. 다른 화면은 고치는 즉시 걸러지는데
@@ -848,6 +834,14 @@ watch(activeTab, async (tab) => {
   visibleAbsRange.value = null;
   hasRenderedList.value = false;
   clearSelection();
+  // 스켈레톤을 거치지 않는 전환에서는 앞 탭의 스크롤 위치가 그대로 남는다
+  if (scrollerRef.value) scrollerRef.value.scrollTop = 0;
+
+  // 옮겨 간 탭의 첫 청크가 캐시에 있으면 "목록이 생겼다"는 변화가 없어
+  // hasRenderedList를 켜는 watch가 돌지 않는다. 여기서 직접 확인하지 않으면
+  // 스켈레톤에서 멈춘다
+  await nextTick();
+  if (loadedGalleries.value.length > 0) hasRenderedList.value = true;
 
   if (tab !== "subscription") return;
 
@@ -1237,7 +1231,10 @@ useIndexScrollRestoration({
       index: range.startIndex * activeCols.value,
     };
   },
-  ready: () => Boolean(getActiveVirtualizer()) && shownCount.value > 0,
+  // 스켈레톤이 떠 있는 동안은 스크롤러 높이가 한 화면 남짓이라, 그때 옮기면
+  // 목표가 그 높이로 잘린 채 목록이 그려진다
+  ready: () =>
+    Boolean(getActiveVirtualizer()) && shownCount.value > 0 && !isLoading.value,
   restore: (saved) => {
     currentPage.value = clampPage(saved.page, totalCount.value);
     scrollToIndexWhenReady(saved.index);

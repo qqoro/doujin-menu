@@ -673,11 +673,12 @@ export interface IpcChannels {
       error?: string;
     };
   };
-  "get-gallery-image-urls": {
+  /** 페이지별 가로세로. 받기 전에 자리 높이를 잡는 데 쓴다 */
+  "get-gallery-page-sizes": {
     request: number; // galleryId
     response: {
       success: boolean;
-      data?: string[];
+      data?: { width: number; height: number }[];
       error?: string;
     };
   };

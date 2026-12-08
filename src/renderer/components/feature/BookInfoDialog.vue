@@ -184,39 +184,6 @@ const handleRead = (event: MouseEvent) => {
         </template>
       </BookInfoPanel>
     </template>
-
-    <template #scroll-image="{ url, index, loaded }">
-      <img
-        v-if="loaded"
-        :src="url"
-        :alt="`Preview Image ${index + 1}`"
-        class="max-h-full w-auto object-contain"
-        loading="lazy"
-      />
-      <div v-else class="bg-muted flex h-full w-64 items-center justify-center">
-        <p class="text-muted-foreground text-sm">로딩 중...</p>
-      </div>
-    </template>
-
-    <template #grid-image="{ url, index, loaded }">
-      <img
-        v-if="loaded"
-        :src="url"
-        :alt="`Preview Image ${index + 1}`"
-        class="aspect-[3/4] w-full object-cover transition-transform duration-200 hover:scale-105"
-        loading="lazy"
-      />
-      <div
-        v-else
-        class="bg-muted flex aspect-[3/4] w-full items-center justify-center"
-      >
-        <p class="text-muted-foreground text-sm">로딩 중...</p>
-      </div>
-    </template>
-
-    <template #large-image="{ url, index }">
-      <img :src="url" :alt="`Page ${index + 1}`" />
-    </template>
   </PreviewDialogShell>
 
   <!-- 연관 작품의 상세. 이 창 위에 겹쳐 뜨고, 닫으면 이 창으로 돌아온다 -->

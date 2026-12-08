@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageImage from "@/components/common/PageImage.vue";
 import PageLightbox from "@/components/common/PageLightbox.vue";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -11,10 +12,13 @@ import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 /**
  * 미리보기 다이얼로그의 공통 골격.
  *
- * 라이브러리 책과 다운로더 갤러리는 이미지 출처(로컬 프로토콜 / 프록시 다운로드)만
- * 다르고 나머지는 같다. 다이얼로그 틀, 뷰 모드 전환, 지연 로딩, 가로 스크롤,
- * 크게 보기는 전부 여기가 맡고 정보 패널과 이미지 요소만 슬롯으로 받는다.
+ * 라이브러리 책과 다운로더 갤러리는 페이지 주소만 다르고 나머지는 같다.
+ * 다이얼로그 틀, 뷰 모드 전환, 지연 로딩, 가로 스크롤, 크게 보기, 페이지
+ * 이미지까지 여기가 맡고 정보 패널만 슬롯으로 받는다.
  */
+/** 크기를 모르는 페이지의 자리 비율(가로/세로) */
+const PLACEHOLDER_RATIO = 2 / 3;
+
 const props = withDefaults(
   defineProps<{
     open: boolean;
@@ -29,8 +33,11 @@ const props = withDefaults(
     emptyMessage?: string;
     /** 가로 스크롤 휠 배속 */
     scrollSpeed?: number;
+    /** 페이지를 못 받았을 때 다시 받는 횟수. 원격 페이지에만 준다 */
+    imageRetries?: number;
   }>(),
   {
+    imageRetries: 0,
     title: "",
     isLoading: false,
     error: null,
@@ -231,12 +238,21 @@ onUnmounted(() => {
               class="flex h-full max-w-full flex-shrink-0 cursor-zoom-in items-center justify-center [&_img]:max-w-full"
               @click="lightboxIndex = index"
             >
-              <slot
-                name="scroll-image"
-                :url="url"
-                :index="index"
-                :loaded="loadedImages.has(index)"
+              <PageImage
+                v-if="loadedImages.has(index)"
+                :src="url"
+                :alt="`Preview Image ${index + 1}`"
+                class="max-h-full w-auto object-contain"
+                placeholder-class="h-full"
+                :ratio="PLACEHOLDER_RATIO"
+                :retries="imageRetries"
               />
+              <div
+                v-else
+                class="bg-muted flex h-full w-64 items-center justify-center"
+              >
+                <p class="text-muted-foreground text-sm">로딩 중...</p>
+              </div>
             </div>
           </div>
 
@@ -254,12 +270,19 @@ onUnmounted(() => {
               class="cursor-zoom-in overflow-hidden rounded"
               @click="lightboxIndex = index"
             >
-              <slot
-                name="grid-image"
-                :url="url"
-                :index="index"
-                :loaded="loadedImages.has(index)"
+              <PageImage
+                v-if="loadedImages.has(index)"
+                :src="url"
+                :alt="`Preview Image ${index + 1}`"
+                class="aspect-[3/4] w-full object-cover transition-transform duration-200 hover:scale-105"
+                :retries="imageRetries"
               />
+              <div
+                v-else
+                class="bg-muted flex aspect-[3/4] w-full items-center justify-center"
+              >
+                <p class="text-muted-foreground text-sm">로딩 중...</p>
+              </div>
             </div>
           </div>
 
@@ -283,7 +306,13 @@ onUnmounted(() => {
         @close="lightboxIndex = null"
       >
         <template #default="{ url, index }">
-          <slot name="large-image" :url="url" :index="index" />
+          <PageImage
+            :src="url"
+            :alt="`Page ${index + 1}`"
+            placeholder-class="h-full"
+            :ratio="PLACEHOLDER_RATIO"
+            :retries="imageRetries"
+          />
         </template>
       </PageLightbox>
     </DialogContent>

@@ -1,5 +1,6 @@
 import * as api from "@/api";
 import { resolveCardStatus } from "@/lib/galleryCard";
+import { galleryViewerPath } from "@/lib/remotePage";
 import { useDownloadQueueStore } from "@/store/downloadQueueStore";
 import type { GalleryDto } from "@/../types/ipc";
 import { computed, toRaw } from "vue";
@@ -57,6 +58,16 @@ export function useGalleryCard(
       openBookInNewWindow();
     } else {
       router.push(viewerLink.value);
+    }
+  };
+
+  // 받지 않고 뷰어로 바로 보기 (Ctrl/Cmd 클릭 시 새 창)
+  const handleReadNow = (event: MouseEvent) => {
+    const path = galleryViewerPath(props.gallery.id);
+    if (event.ctrlKey || event.metaKey) {
+      api.openNewWindow(path);
+    } else {
+      router.push(path);
     }
   };
 
@@ -150,6 +161,7 @@ export function useGalleryCard(
     isDownloadCompleted,
     isDownloadFailed,
     handleOpenBook,
+    handleReadNow,
     handleDownload,
     handleDeleteGallery,
     copyToClipboard,

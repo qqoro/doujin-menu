@@ -61,6 +61,7 @@ const {
   isDownloading,
   isDownloadCompleted,
   handleOpenBook,
+  handleReadNow,
   handleDownload,
   handleDeleteGallery,
   copyToClipboard,
@@ -184,6 +185,15 @@ const {
         @click.stop="emit('preview-gallery', gallery)"
       >
         <Icon icon="solar:eye-bold-duotone" class="h-4 w-4" />
+      </Button>
+      <Button
+        v-if="!isDownloadCompleted"
+        size="icon-sm"
+        variant="secondary"
+        title="바로보기"
+        @click.stop="handleReadNow"
+      >
+        <Icon icon="solar:book-bold-duotone" class="h-4 w-4" />
       </Button>
       <Button
         v-if="!isDownloadCompleted"
