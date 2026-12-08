@@ -15,6 +15,14 @@ interface UseKeybindingsOptions {
    * 방향키처럼 다른 화면에서도 뜻이 있는 키를 그대로 두면 스크롤이 막힌다.
    */
   enabled?: () => boolean;
+  /**
+   * 캡처 단계에서 받는다. 레이아웃과 같은 키를 나눠 쓰는 페이지에 필요하다.
+   *
+   * 리스너는 마운트 순서대로 불리는데, 나중에 들어온 페이지는 레이아웃보다 뒤에
+   * 등록된다. 그러면 레이아웃의 Escape(창 최소화)가 먼저 처리하고 전파를 끊어서
+   * 페이지의 핸들러에는 차례가 오지 않는다.
+   */
+  capture?: boolean;
 }
 
 /**
@@ -60,9 +68,14 @@ export function useKeybindings(
 
   // 스로틀 적용 여부
   const { throttle } = options;
+  const listenerOptions = { capture: options.capture ?? false };
   if (throttle && throttle > 0) {
-    useWindowEvent("keydown", useThrottleFn(handleKeyDown, throttle, true));
+    useWindowEvent(
+      "keydown",
+      useThrottleFn(handleKeyDown, throttle, true),
+      listenerOptions,
+    );
   } else {
-    useWindowEvent("keydown", handleKeyDown);
+    useWindowEvent("keydown", handleKeyDown, listenerOptions);
   }
 }

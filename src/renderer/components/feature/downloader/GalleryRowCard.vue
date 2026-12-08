@@ -3,6 +3,7 @@ import ProxiedImage from "@/components/common/ProxiedImage.vue";
 import TagBadge from "@/components/common/TagBadge.vue";
 import { Button } from "@/components/ui/button";
 import { useGalleryCard } from "@/composables/useGalleryCard";
+import { useGallerySelectGestures } from "@/composables/useGallerySelectGestures";
 import type { MetaField } from "@/lib/cardLayout";
 import { listCardScaleStyle, listThumbnailSize } from "@/lib/cardLayout";
 import { buildMetaLine } from "@/lib/galleryCard";
@@ -13,6 +14,7 @@ import type { GalleryDto } from "@/../types/ipc";
 import { computed } from "vue";
 import CreditsLine from "../parts/CreditsLine.vue";
 import MetaLine from "../parts/MetaLine.vue";
+import GallerySelectCheckbox from "./parts/GallerySelectCheckbox.vue";
 import GalleryStatusBadge from "./parts/GalleryStatusBadge.vue";
 
 interface Props {
@@ -23,6 +25,12 @@ interface Props {
   bookId?: number | null;
   /** 다운로드 경로. 상위에서 한 번만 읽어 내려줍니다. */
   downloadPath?: string;
+  /** 다중 선택에 들어 있는지. `selected`(미리보기 대상 한 장)와는 다른 것이다 */
+  checked?: boolean;
+  /** 지금 선택할 수 있는지. 보유중이거나 큐에 있는 카드는 아니다 */
+  selectable?: boolean;
+  /** 화면에 선택된 카드가 하나라도 있는지 */
+  selecting?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -30,6 +38,9 @@ const props = withDefaults(defineProps<Props>(), {
   selected: false,
   bookId: null,
   downloadPath: "",
+  checked: false,
+  selectable: false,
+  selecting: false,
 });
 
 const emit = defineEmits<{
@@ -37,6 +48,8 @@ const emit = defineEmits<{
   "preview-gallery": [gallery: GalleryDto];
   // 삭제 다이얼로그는 페이지가 들고 있습니다 (useGalleryDelete 참고)
   "request-delete": [gallery: GalleryDto];
+  /** 선택하려 했다. 범위로 볼지 무시할지는 페이지가 정한다 */
+  "toggle-select": [gallery: GalleryDto, range: boolean];
 }>();
 
 const uiStore = useUiStore();
@@ -70,6 +83,18 @@ const {
   handleDeleteGallery,
   copyToClipboard,
 } = useGalleryCard(props, emit);
+
+const {
+  previewCursor,
+  rootCursor,
+  onClickCapture,
+  onBodyClick,
+  onMouseDown,
+  onPointerDown,
+  onPointerMove,
+  onPointerEnd,
+  onContextMenu,
+} = useGallerySelectGestures(props, emit);
 </script>
 
 <template>
@@ -83,21 +108,40 @@ const {
     썸네일 아래까지 카드 폭 전체를 쓴다.
   -->
   <div
-    class="hover:bg-muted/50 @container/row relative cursor-pointer overflow-hidden rounded-lg border p-3 transition-colors [&_[data-size=sm]]:text-[0.8em]"
-    :class="{ 'ring-2 ring-blue-500': selected }"
+    class="group hover:bg-muted/50 @container/row relative overflow-hidden rounded-lg border p-3 transition-colors pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] [&_[data-size=sm]]:text-[0.8em]"
+    :class="[
+      rootCursor,
+      checked
+        ? 'ring-primary bg-primary/10 ring-2'
+        : selected
+          ? 'ring-2 ring-blue-500'
+          : '',
+      selecting && !selectable ? 'opacity-40' : '',
+    ]"
     :style="scaleStyle"
-    @click="emit('select-gallery', gallery)"
+    @click.capture="onClickCapture"
+    @click="onBodyClick($event, () => emit('select-gallery', gallery))"
+    @mousedown="onMouseDown"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerEnd"
+    @pointercancel="onPointerEnd"
+    @pointerleave="onPointerEnd"
+    @contextmenu="onContextMenu"
   >
     <div
       class="flex gap-3.5 @max-md/row:grid @max-md/row:grid-cols-[30%_1fr] @max-md/row:gap-3"
     >
       <div
-        class="relative shrink-0 cursor-zoom-in self-start overflow-hidden rounded-md @max-md/row:max-w-full"
+        class="relative shrink-0 self-start overflow-hidden rounded-md @max-md/row:max-w-full"
+        :class="previewCursor"
         :style="{
           width: `${thumbSize.width}px`,
           aspectRatio: `${thumbSize.width} / ${thumbSize.height}`,
         }"
-        @click.stop="emit('preview-gallery', gallery)"
+        @click.stop="
+          onBodyClick($event, () => emit('preview-gallery', gallery))
+        "
       >
         <ProxiedImage
           :id="props.gallery.id"
@@ -109,6 +153,13 @@ const {
         <div class="absolute top-1.5 left-1.5 flex">
           <GalleryStatusBadge :status="cardStatus" />
         </div>
+        <GallerySelectCheckbox
+          v-if="selectable"
+          class="absolute top-1.5 right-1.5"
+          :checked="checked"
+          :selecting="selecting"
+          @click.stop="emit('toggle-select', gallery, $event.shiftKey)"
+        />
       </div>
 
       <div

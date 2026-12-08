@@ -70,6 +70,26 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
     }
   };
 
+  /**
+   * 여러 건을 받은 순서대로 넣는다. 병렬로 돌리면 큐 순서가 목록 순서와 달라진다.
+   * 한 건이 실패해도 나머지는 계속 넣는다.
+   */
+  const addManyToQueue = async (
+    list: Parameters<typeof addToQueue>[0][],
+  ): Promise<{ added: number; failed: number }> => {
+    let added = 0;
+    let failed = 0;
+    for (const params of list) {
+      try {
+        await addToQueue(params);
+        added += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return { added, failed };
+  };
+
   // 큐에서 제거
   const removeFromQueue = async (queueId: number) => {
     try {
@@ -189,6 +209,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
     // 액션
     fetchQueue,
     addToQueue,
+    addManyToQueue,
     removeFromQueue,
     pauseDownload,
     resumeDownload,

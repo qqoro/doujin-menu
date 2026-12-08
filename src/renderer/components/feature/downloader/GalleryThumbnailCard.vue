@@ -2,6 +2,7 @@
 import ProxiedImage from "@/components/common/ProxiedImage.vue";
 import { Button } from "@/components/ui/button";
 import { useGalleryCard } from "@/composables/useGalleryCard";
+import { useGallerySelectGestures } from "@/composables/useGallerySelectGestures";
 import type { CreditPrefix, MetaField } from "@/lib/cardLayout";
 import { buildMetaLine } from "@/lib/galleryCard";
 import { Icon } from "@iconify/vue";
@@ -9,6 +10,7 @@ import type { GalleryDto } from "@/../types/ipc";
 import { computed } from "vue";
 import CreditsLine from "../parts/CreditsLine.vue";
 import MetaLine from "../parts/MetaLine.vue";
+import GallerySelectCheckbox from "./parts/GallerySelectCheckbox.vue";
 import GalleryStatusBadge from "./parts/GalleryStatusBadge.vue";
 
 interface Props {
@@ -19,6 +21,12 @@ interface Props {
   bookId?: number | null;
   /** 다운로드 경로. 상위에서 한 번만 읽어 내려준다 */
   downloadPath?: string;
+  /** 다중 선택에 들어 있는지. `selected`(미리보기 대상 한 장)와는 다른 것이다 */
+  checked?: boolean;
+  /** 지금 선택할 수 있는지. 보유중이거나 큐에 있는 카드는 아니다 */
+  selectable?: boolean;
+  /** 화면에 선택된 카드가 하나라도 있는지 */
+  selecting?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -26,6 +34,9 @@ const props = withDefaults(defineProps<Props>(), {
   selected: false,
   bookId: null,
   downloadPath: "",
+  checked: false,
+  selectable: false,
+  selecting: false,
 });
 
 const emit = defineEmits<{
@@ -33,6 +44,8 @@ const emit = defineEmits<{
   "preview-gallery": [gallery: GalleryDto];
   // 삭제 다이얼로그는 페이지가 들고 있다 (useGalleryDelete 참고)
   "request-delete": [gallery: GalleryDto];
+  /** 선택하려 했다. 범위로 볼지 무시할지는 페이지가 정한다 */
+  "toggle-select": [gallery: GalleryDto, range: boolean];
 }>();
 
 // 템플릿에 배열 리터럴을 직접 쓰면 vue-tsc가 `string[]`로 추론해 걸린다
@@ -52,13 +65,37 @@ const {
   handleDeleteGallery,
   copyToClipboard,
 } = useGalleryCard(props, emit);
+
+const {
+  previewCursor,
+  rootCursor,
+  onClickCapture,
+  onBodyClick,
+  onMouseDown,
+  onPointerDown,
+  onPointerMove,
+  onPointerEnd,
+  onContextMenu,
+} = useGallerySelectGestures(props, emit);
 </script>
 
 <template>
   <div
-    class="group relative cursor-pointer overflow-hidden rounded-lg border"
-    :class="{ 'ring-2 ring-blue-500': selected }"
-    @click="emit('select-gallery', gallery)"
+    class="group relative overflow-hidden rounded-lg border pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+    :class="[
+      rootCursor,
+      checked ? 'ring-primary ring-2' : selected ? 'ring-2 ring-blue-500' : '',
+      selecting && !selectable ? 'opacity-40' : '',
+    ]"
+    @click.capture="onClickCapture"
+    @click="onBodyClick($event, () => emit('select-gallery', gallery))"
+    @mousedown="onMouseDown"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerEnd"
+    @pointercancel="onPointerEnd"
+    @pointerleave="onPointerEnd"
+    @contextmenu="onContextMenu"
   >
     <div class="relative aspect-3/4 h-auto w-full overflow-hidden">
       <ProxiedImage
@@ -69,6 +106,11 @@ const {
         class="h-full w-full object-contain transition-transform duration-300 group-hover:scale-110"
       />
     </div>
+
+    <div
+      v-if="checked"
+      class="bg-primary/25 pointer-events-none absolute inset-0 z-10"
+    ></div>
 
     <!-- 상태 배지. 호버 액션 오버레이(z-20)보다 위에 둡니다 -->
     <div class="absolute top-2 left-2 z-40 flex">
@@ -131,8 +173,9 @@ const {
       `overflow-hidden`이 잘라 먹는다. `flex-wrap`은 그래도 안 맞을 때의 안전망.
     -->
     <div
-      class="absolute inset-0 z-20 flex cursor-zoom-in flex-wrap items-center justify-center gap-2 px-2 opacity-0 transition-opacity group-hover:opacity-100"
-      @click="emit('preview-gallery', gallery)"
+      class="absolute inset-0 z-20 flex flex-wrap items-center justify-center gap-2 px-2 opacity-0 transition-opacity group-hover:opacity-100"
+      :class="previewCursor"
+      @click.stop="onBodyClick($event, () => emit('preview-gallery', gallery))"
     >
       <Button
         size="icon-sm"
@@ -168,5 +211,13 @@ const {
         />
       </Button>
     </div>
+
+    <GallerySelectCheckbox
+      v-if="selectable"
+      class="absolute top-2 right-2 z-40"
+      :checked="checked"
+      :selecting="selecting"
+      @click.stop="emit('toggle-select', gallery, $event.shiftKey)"
+    />
   </div>
 </template>

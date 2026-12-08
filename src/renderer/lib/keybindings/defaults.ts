@@ -345,6 +345,13 @@ export const defaultActions: ActionDefinition[] = [
     context: "downloader",
     defaultKeys: ["v"],
   },
+  {
+    // 선택한 작품이 없으면 처리하지 않고 넘겨, 레이아웃의 창 최소화가 그대로 걸린다
+    id: "downloader:clear-selection",
+    description: "선택 해제",
+    context: "downloader",
+    defaultKeys: ["Escape"],
+  },
 
   // === 전역 ===
   {
