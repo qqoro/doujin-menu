@@ -12,7 +12,6 @@ import { console } from "../main.js";
 import { ParsedMetadata, parseInfoTxt } from "../parsers/infoTxtParser.js";
 import { broadcast } from "../utils/broadcast.js";
 import type { LibraryScanProgress } from "../../types/ipc.js";
-import { naturalSort } from "../utils/index.js";
 import { whereUnderPath } from "../utils/libraryPath.js";
 import { readZipPage } from "../utils/zipPages.js";
 import {
@@ -65,10 +64,11 @@ export function cleanValue(value: string | null | undefined): string | null {
   return value;
 }
 
-export interface ZipScanCacheEntry {
+export interface ScanCacheEntry {
   file_mtime: number | null;
   file_size: number | null;
   info_mtime?: number | null;
+  page_count?: number | null;
 }
 
 // ZIP/CBZ 파일의 증분 스캔 캐시 hit 여부를 판정한다.
@@ -77,7 +77,7 @@ export interface ZipScanCacheEntry {
 // 옆 파일(<파일명>.info.txt)은 생기거나 지워지거나 고쳐져도 다시 읽어야 하므로
 // 그 mtime(없으면 null)도 같아야 한다.
 export function isZipUnchanged(
-  cached: ZipScanCacheEntry | null | undefined,
+  cached: ScanCacheEntry | null | undefined,
   mtime: number,
   size: number,
   infoMtime: number | null = null,
@@ -91,20 +91,55 @@ export function isZipUnchanged(
   );
 }
 
-// 증분 스캔용 ZIP/CBZ 캐시 맵을 DB에서 로드한다.
+// 폴더 책의 증분 스캔 판정. 폴더 시각 + 이미지 수 + info 파일 시각이 모두 같아야 건너뛴다.
+// 이미지 수를 따로 보는 이유: FAT32/exFAT 외장 드라이브는 안에 파일이 늘어도
+// 폴더 시각이 안 바뀔 수 있어, 받다 만 폴더가 그 페이지 수로 굳어 버린다.
+// info 파일 시각을 따로 보는 이유: 파일을 제자리에서 고치면 폴더 시각이 안 바뀐다.
+export function isFolderUnchanged(
+  cached: ScanCacheEntry | null | undefined,
+  mtime: number,
+  pageCount: number,
+  infoMtime: number | null,
+): boolean {
+  if (!cached) return false;
+  if (cached.file_mtime == null || cached.page_count == null) return false;
+  return (
+    cached.file_mtime === mtime &&
+    cached.page_count === pageCount &&
+    (cached.info_mtime ?? null) === infoMtime
+  );
+}
+
+const IMAGE_FILE_PATTERN = /\.(jpg|jpeg|png|webp)$/i;
+
+async function countFolderImages(folderPath: string): Promise<number> {
+  const entries = await fs.readdir(folderPath);
+  return entries.filter((f) => IMAGE_FILE_PATTERN.test(f)).length;
+}
+
+// 폴더 책이 실제로 읽는 info 파일의 시각. 읽는 우선순위(안 > 옆)와 같아야 한다
+async function folderInfoMtime(folderPath: string): Promise<number | null> {
+  return (
+    (await fileMtimeOrNull(innerInfoPathFor(folderPath))) ??
+    (await fileMtimeOrNull(sidecarPathFor(folderPath)))
+  );
+}
+
+// 증분 스캔용 캐시 맵을 DB에서 로드한다.
 // 경로 구분자를 역슬래시로 정규화하여 저장된 path(역슬래시)와 매칭시킨다.
-async function loadZipScanCache(
+async function loadScanCache(
   directoryPath: string,
-): Promise<Map<string, ZipScanCacheEntry>> {
-  const map = new Map<string, ZipScanCacheEntry>();
+): Promise<Map<string, ScanCacheEntry>> {
+  const map = new Map<string, ScanCacheEntry>();
   const rows = await db("Book")
-    .select("path", "file_mtime", "file_size", "info_mtime")
+    .select("path", "file_mtime", "file_size", "info_mtime", "page_count")
     .where(whereUnderPath("path", directoryPath));
   for (const row of rows) {
     map.set(row.path, {
       file_mtime: row.file_mtime,
       file_size: row.file_size,
       info_mtime: row.info_mtime,
+      page_count: row.page_count,
     });
   }
   return map;
@@ -327,22 +362,21 @@ async function processBookItem(
   // 3. 항목 유형(폴더 또는 파일)에 따라 책 데이터를 구성합니다.
   if (isDirectory) {
     // 3-1. 항목이 폴더일 경우
-    const imageFiles = (await fs.readdir(itemPath))
-      .filter((f) => RegExp(/\.(jpg|jpeg|png|webp)$/i).exec(f))
-      .sort(naturalSort); // 이미지 파일 목록을 자연어 정렬합니다.
-    if (imageFiles.length > 0) {
+    const imageCount = await countFolderImages(itemPath);
+    if (imageCount > 0) {
       // 이미지가 하나 이상 있을 경우에만 책으로 간주합니다.
       bookData = {
         title: cleanValue(infoMetadata.title) || name, // 메타데이터 제목이 있으면 사용, 없으면 폴더명을 제목으로 사용
         path: itemPath,
-        page_count: imageFiles.length,
+        page_count: imageCount,
         // @ts-expect-error string은 아니나 DB 삽입 시 정상 데이터
         added_at: db.fn.now(), // 추가된 시간 기록
         hitomi_id: cleanValue(infoMetadata.hitomi_id) || null,
         type: cleanValue(infoMetadata.type) || null,
         language_name_local: cleanValue(infoMetadata.language) || null,
-        // 폴더 자체 mtime — '파일 수정 날짜' 정렬용 (폴더 크기는 의미가 없어 저장하지 않음)
+        // 폴더 자체 mtime — '파일 수정 날짜' 정렬과 증분 스캔 캐시 키 (폴더 크기는 의미가 없어 저장하지 않음)
         file_mtime: file_mtime ?? null,
+        info_mtime: await folderInfoMtime(itemPath),
       };
     }
   } else if (isFile) {
@@ -752,9 +786,9 @@ export async function scanDirectory(
   );
 
   // 증분 스캔 캐시 맵. force면 빈 맵을 써서 변경 여부와 무관하게 모두 처리한다.
-  const zipCache = force
-    ? new Map<string, ZipScanCacheEntry>()
-    : await loadZipScanCache(directoryPath);
+  const scanCache = force
+    ? new Map<string, ScanCacheEntry>()
+    : await loadScanCache(directoryPath);
 
   const totalFoundBookPathsInScan = new Set<string>();
   let totalAddedCount = 0;
@@ -894,9 +928,7 @@ export async function scanDirectory(
         processedFileCount++;
         currentFileName = path.basename(itemPath);
 
-        // 증분 스캔: ZIP/CBZ은 파일 캐시(mtime+size)로 변경 여부를 판정한다.
-        // 안 바뀌었으면 ZIP을 열지 않고 DB 갱신도 생략하고 발견 표시만 남긴다.
-        // 폴더는 캐시 대상은 아니지만 '파일 수정 날짜' 정렬용 mtime 수집을 위해 stat은 수행한다.
+        // 증분 스캔: 안 바뀐 책은 다시 읽지 않고 DB 갱신도 생략하고 발견 표시만 남긴다.
         let entryStat: { mtimeMs: number; size: number } | null = null;
         try {
           const stat = await fs.stat(itemPath);
@@ -904,16 +936,26 @@ export async function scanDirectory(
         } catch {
           // stat 실패 시 캐시 비교 없이 그대로 처리한다. (mtime은 null로 저장됨)
         }
-        if (
-          isZip &&
-          entryStat &&
-          isZipUnchanged(
-            zipCache.get(itemPath),
-            entryStat.mtimeMs,
-            entryStat.size,
-            await fileMtimeOrNull(sidecarPathFor(itemPath)),
-          )
-        ) {
+        const cached = scanCache.get(itemPath);
+        let unchanged = false;
+        if (entryStat && cached) {
+          if (isZip) {
+            unchanged = isZipUnchanged(
+              cached,
+              entryStat.mtimeMs,
+              entryStat.size,
+              await fileMtimeOrNull(sidecarPathFor(itemPath)),
+            );
+          } else if (isDirectory) {
+            unchanged = isFolderUnchanged(
+              cached,
+              entryStat.mtimeMs,
+              await countFolderImages(itemPath),
+              await folderInfoMtime(itemPath),
+            );
+          }
+        }
+        if (unchanged) {
           totalFoundBookPathsInScan.add(itemPath); // 삭제 대상에서 제외
           updateProgress("scanning");
           continue;
@@ -1321,11 +1363,8 @@ export async function scanFile(filePath: string) {
 
 export const handleRescanLibraryFolder = async (folderPath: string) => {
   try {
-    const { added, updated, deleted, offline } = await scanDirectory(
-      folderPath,
-      // 사용자 명시적 폴더 재스캔 → 캐시 무시 (force)
-      { force: true },
-    );
+    const { added, updated, deleted, offline } =
+      await scanDirectory(folderPath);
 
     // 폴더 접근 불가로 오프라인 처리된 경우 썸네일 생성 생략
     // (소스 파일이 없어 실패만 반복하므로)
