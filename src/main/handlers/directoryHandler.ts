@@ -21,6 +21,10 @@ import {
   sidecarPathFor,
 } from "../services/bookInfo/infoFile.js";
 import {
+  pairRelocatedBooks,
+  type RelinkPair,
+} from "../services/bookRelink/pairing.js";
+import {
   getPrefixIndex,
   handleAutoDetectSeriesForBook,
   rebuildPrefixIndex,
@@ -609,6 +613,79 @@ export async function restoreBooksOnlineUnderPath(
   return count;
 }
 
+const BOOK_RELATION_TABLES = [
+  "BookArtist",
+  "BookTag",
+  "BookSeries",
+  "BookGroup",
+  "BookCharacter",
+] as const;
+
+/**
+ * 이름이 바뀐 책을 옛 행에 다시 연결한다.
+ *
+ * 그냥 두면 새 경로는 새 책으로 들어가고 옛 행은 지워져, 즐겨찾기·별점·읽던
+ * 페이지·열람 기록·시리즈 소속이 함께 사라진다. 그것들이 모두 옛 id에 묶여 있으니
+ * 옛 행의 경로를 바꾸고 방금 만든 새 행을 지운다.
+ */
+async function relinkMovedBooks(
+  directoryPath: string,
+  foundPaths: Set<string>,
+  addedIds: number[],
+): Promise<RelinkPair[]> {
+  if (addedIds.length === 0) return [];
+  // 루트가 도중에 끊기면 모든 책이 사라진 것으로 보이므로 짝짓지 않는다
+  if (!(await isPathAccessible(directoryPath))) return [];
+
+  const rows = await db("Book")
+    .select("id", "path", "page_count", "file_mtime", "file_size", "hitomi_id")
+    .where(whereUnderPath("path", directoryPath));
+  const addedIdSet = new Set(addedIds);
+  const missing = rows.filter((row) => !foundPaths.has(row.path));
+  if (missing.length === 0) return [];
+  const added = rows.filter((row) => addedIdSet.has(row.id));
+
+  const pairs = pairRelocatedBooks(missing, added);
+  if (pairs.length === 0) return [];
+
+  await db.transaction(async (trx) => {
+    for (const pair of pairs) {
+      for (const table of BOOK_RELATION_TABLES) {
+        await trx(table).where("book_id", pair.addedId).del();
+      }
+      // 경로가 유니크라 새 행을 먼저 지워야 옛 행이 그 경로를 받을 수 있다
+      await trx("Book").where("id", pair.addedId).del();
+      await trx("Book")
+        .where("id", pair.missingId)
+        .update({ path: pair.newPath });
+    }
+  });
+
+  for (const pair of pairs) {
+    await moveSidecar(pair.oldPath, pair.newPath);
+    // 제목(폴더명일 때)·옆 파일 내용·캐시 키를 새 경로 기준으로 다시 읽는다
+    await scanFile(pair.newPath);
+    console.log(
+      `[Main] 이름이 바뀐 책 다시 연결: ${pair.oldPath} → ${pair.newPath}`,
+    );
+  }
+  return pairs;
+}
+
+/**
+ * 옆 파일은 책 이름을 따라가야 한다. 압축 책은 옆 파일이 압축 안의 info.txt를
+ * 이기므로, 옛 이름에 남겨 두면 정보 수정으로 고친 내용이 조용히 되돌아간다.
+ */
+async function moveSidecar(oldPath: string, newPath: string) {
+  const target = sidecarPathFor(newPath);
+  if ((await fileMtimeOrNull(target)) !== null) return;
+  try {
+    await fs.rename(sidecarPathFor(oldPath), target);
+  } catch {
+    // 옛 옆 파일이 없으면 옮길 것도 없다
+  }
+}
+
 // 스캔에서 발견되지 않은 책 정리.
 // 스캔 도중 외장하드가 분리된 경우를 대비해 삭제 직전에 루트 접근을 재확인하고,
 // 접근 불가 시 삭제 대신 오프라인 마킹한다.
@@ -683,8 +760,8 @@ export async function scanDirectory(
   let totalAddedCount = 0;
   let totalUpdatedCount = 0;
   let totalDeletedCount = 0;
-  const allBookIdsToGenerateThumbnails: number[] = [];
-  const allNewlyAddedBookIds: number[] = [];
+  let allBookIdsToGenerateThumbnails: number[] = [];
+  let allNewlyAddedBookIds: number[] = [];
 
   // 진행률 추적을 위한 변수
   let processedFileCount = 0;
@@ -893,6 +970,21 @@ export async function scanDirectory(
         allNewlyAddedBookIds.push(...result.newBookIds);
         allBookIdsToGenerateThumbnails.push(...result.thumbnailNeeded);
       });
+    }
+
+    const relinked = await relinkMovedBooks(
+      directoryPath,
+      totalFoundBookPathsInScan,
+      allNewlyAddedBookIds,
+    );
+    if (relinked.length > 0) {
+      const droppedIds = new Set(relinked.map((pair) => pair.addedId));
+      const keep = (bookId: number) => !droppedIds.has(bookId);
+      allNewlyAddedBookIds = allNewlyAddedBookIds.filter(keep);
+      allBookIdsToGenerateThumbnails =
+        allBookIdsToGenerateThumbnails.filter(keep);
+      totalAddedCount -= relinked.length;
+      totalUpdatedCount += relinked.length;
     }
 
     // 삭제 처리 (삭제 직전 루트 접근 재확인 포함)
@@ -1284,6 +1376,14 @@ export const handleRescanBookMetadata = async (bookId: number) => {
     const book = await db("Book").where("id", bookId).first();
     if (!book) {
       return { success: false, error: "책을 찾을 수 없습니다." };
+    }
+    // scanFile은 경로가 없어도 오류를 삼키므로 여기서 걸러야 거짓 성공이 안 난다
+    if (!(await isPathAccessible(book.path))) {
+      return {
+        success: false,
+        error:
+          "책 파일이나 폴더를 찾을 수 없습니다. 이름을 바꿨다면 라이브러리 폴더를 다시 스캔해 주세요.",
+      };
     }
 
     await scanFile(book.path);

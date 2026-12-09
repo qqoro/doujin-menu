@@ -163,7 +163,7 @@ export function useBookCard(
     } catch (error) {
       console.error("메타데이터 재스캔 실패:", error);
       toast.error("재스캔 실패", {
-        description: "메타데이터를 갱신하는 중 오류가 발생했습니다.",
+        description: (error as Error).message,
       });
     } finally {
       isRescanning.value = false;
