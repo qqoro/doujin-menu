@@ -13,7 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Icon } from "@iconify/vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useDebounceFn } from "@vueuse/core";
-import { computed, ref, watch } from "vue";
+import { dragScrollStep } from "@/lib/dragAutoScroll";
+import { computed, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import type {
@@ -305,7 +306,59 @@ const handleDragEnd = () => {
   draggedIndex.value = null;
   dragOverIndex.value = null;
   isDragArmed.value = false;
+  stopAutoScroll();
 };
+
+// 드래그 자동 스크롤.
+// 브라우저 기본 동작은 스크롤 영역 가장자리 20px에서만 도는데, 위쪽은 그 띠를
+// sticky "소속 책" 헤더가 덮고 있어 첫 행에 대도 스크롤되지 않는다.
+const scrollerRef = ref<HTMLElement | null>(null);
+const listHeaderRef = ref<HTMLElement | null>(null);
+let scrollStep = 0;
+let lastDragOverAt = 0;
+let scrollFrame: number | null = null;
+
+// dragover는 포인터가 멈춰 있어도 계속 오므로, 끊기면 창 밖으로 나간 것으로 보고 멈춘다
+const DRAG_OVER_TIMEOUT = 150;
+
+const runAutoScroll = () => {
+  const scroller = scrollerRef.value;
+  if (
+    !scroller ||
+    scrollStep === 0 ||
+    performance.now() - lastDragOverAt > DRAG_OVER_TIMEOUT
+  ) {
+    scrollFrame = null;
+    return;
+  }
+  scroller.scrollTop += scrollStep;
+  scrollFrame = requestAnimationFrame(runAutoScroll);
+};
+
+function stopAutoScroll() {
+  scrollStep = 0;
+  if (scrollFrame !== null) cancelAnimationFrame(scrollFrame);
+  scrollFrame = null;
+}
+
+const handleDialogDragOver = (e: DragEvent) => {
+  const scroller = scrollerRef.value;
+  if (draggedIndex.value === null || !scroller) return;
+  const box = scroller.getBoundingClientRect();
+  const headerBottom =
+    listHeaderRef.value?.getBoundingClientRect().bottom ?? box.top;
+  scrollStep = dragScrollStep(
+    e.clientY,
+    Math.max(box.top, headerBottom),
+    box.bottom,
+  );
+  lastDragOverAt = performance.now();
+  if (scrollStep !== 0 && scrollFrame === null) {
+    scrollFrame = requestAnimationFrame(runAutoScroll);
+  }
+};
+
+onUnmounted(stopAutoScroll);
 
 const handleDrop = (index: number) => {
   if (draggedIndex.value === null || draggedIndex.value === index) {
@@ -352,7 +405,10 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
     <!-- 스크롤 영역은 하나다. 예전에는 오버레이를 스크롤시키는
          DialogScrollContent 안에 다시 ScrollArea를 넣고 높이를
          calc(85vh-120px)로 손계산해서, 헤더 높이가 바뀌면 어긋났다 -->
-    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-[860px]">
+    <DialogContent
+      class="flex max-h-[85vh] flex-col gap-4 sm:max-w-[860px]"
+      @dragover="handleDialogDragOver"
+    >
       <DialogHeader>
         <DialogTitle class="flex min-w-0 items-center gap-2 pr-8">
           <span class="truncate" :title="detail?.name">
@@ -369,7 +425,7 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
         </DialogTitle>
       </DialogHeader>
 
-      <div class="min-h-0 flex-1 overflow-y-auto pr-1">
+      <div ref="scrollerRef" class="min-h-0 flex-1 overflow-y-auto pr-1">
         <!-- 시리즈 정보 -->
         <!-- 편집 중에만 라벨을 그린다. 읽기 상태에서도 띄우면 폼처럼 보인다 -->
         <div v-if="isEditing" class="flex flex-col gap-3 p-1">
@@ -426,6 +482,7 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
         <!-- 소속 책 목록.
              제목 줄은 sticky라 목록을 내려도 "책 추가"에 계속 닿는다 -->
         <div
+          ref="listHeaderRef"
           class="bg-popover sticky top-0 z-10 mt-4 flex items-center justify-between py-2"
         >
           <h3 class="font-semibold">소속 책 ({{ books.length }}권)</h3>
