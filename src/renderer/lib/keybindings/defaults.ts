@@ -352,6 +352,18 @@ export const defaultActions: ActionDefinition[] = [
     context: "downloader",
     defaultKeys: ["Escape"],
   },
+  {
+    id: "downloader:search-back",
+    description: "이전 검색",
+    context: "downloader",
+    defaultKeys: ["Alt+ArrowLeft"],
+  },
+  {
+    id: "downloader:search-forward",
+    description: "다음 검색",
+    context: "downloader",
+    defaultKeys: ["Alt+ArrowRight"],
+  },
 
   // === 전역 ===
   {

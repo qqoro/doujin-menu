@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
+import { EMPTY_SEARCH_HISTORY, type SearchHistory } from "@/lib/searchHistory";
 
 export type DownloaderTab = "search" | "subscription";
 export type DownloaderPopularity = "" | "day" | "week" | "month" | "year";
@@ -43,6 +44,9 @@ export const useDownloaderSessionStore = defineStore(
       popularity: DownloaderPopularity;
     }>({ query: "", popularity: "" });
 
-    return { activeTab, searchKey, committedSearch };
+    /** 뒤로·앞으로 이동할 검색 기록. 창을 닫으면 사라진다 */
+    const searchHistory = ref<SearchHistory>(EMPTY_SEARCH_HISTORY);
+
+    return { activeTab, searchKey, committedSearch, searchHistory };
   },
 );

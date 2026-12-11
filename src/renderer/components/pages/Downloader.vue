@@ -68,6 +68,13 @@ import {
   type SelectionEntry,
 } from "@/lib/gallerySelection";
 import { LANGUAGE_OPTIONS, withLanguage } from "@/lib/subscriptionQuery";
+import {
+  canStepSearch,
+  pushSearch,
+  stepSearch,
+  withPosition,
+  type SearchHistoryEntry,
+} from "@/lib/searchHistory";
 import { useDownloaderSessionStore } from "@/store/downloaderSessionStore";
 import { useDownloadQueueStore } from "@/store/downloadQueueStore";
 import { useGalleryStatusStore } from "@/store/galleryStatusStore";
@@ -190,7 +197,7 @@ const downloadQueueStore = useDownloadQueueStore();
 const subscriptionStore = useSubscriptionStore();
 
 // 조회 중인 탭·검색 조건은 뷰어에 다녀와도 남도록 스토어가 들고 있다
-const { activeTab, searchKey, committedSearch } = storeToRefs(
+const { activeTab, searchKey, committedSearch, searchHistory } = storeToRefs(
   useDownloaderSessionStore(),
 );
 const blacklistTags = ref<string[]>([]);
@@ -668,6 +675,8 @@ useKeybindings(
       if (!isSelecting.value) return false;
       clearSelection();
     },
+    "downloader:search-back": () => stepSearchHistory(-1),
+    "downloader:search-forward": () => stepSearchHistory(1),
   },
   { enabled: () => isPageActive.value, capture: true },
 );
@@ -803,11 +812,12 @@ onActivated(() => {
 });
 
 onUnmounted(() => {
+  cancelHistoryRestore?.();
   cancelPendingScroll?.();
   resizeObserver?.disconnect();
 });
 
-const handleSearch = () => {
+const runSearch = () => {
   // searchKey를 올리기 전이어야 새 키로 도는 첫 조회부터 새 조건을 본다
   committedSearch.value = {
     query: finalSearchQuery.value,
@@ -819,7 +829,96 @@ const handleSearch = () => {
   visibleAbsRange.value = null;
   hasRenderedList.value = false;
   clearSelection();
+  if (scrollerRef.value) scrollerRef.value.scrollTop = 0;
   searchKey.value++;
+};
+
+const captureListPosition = (): SearchHistoryEntry["position"] => {
+  const range = getActiveVirtualizer()?.range;
+  if (!range) return null;
+  return {
+    page: currentPage.value,
+    index: range.startIndex * activeCols.value,
+  };
+};
+
+const handleSearch = () => {
+  searchHistory.value = withPosition(
+    searchHistory.value,
+    captureListPosition(),
+  );
+  runSearch();
+  searchHistory.value = pushSearch(searchHistory.value, {
+    query: searchQuery.value,
+    language: downloaderLanguage.value,
+    popularity: downloaderPopularity.value,
+    position: null,
+  });
+};
+
+const canSearchBack = computed(
+  () => !isSubscriptionTab.value && canStepSearch(searchHistory.value, -1),
+);
+const canSearchForward = computed(
+  () => !isSubscriptionTab.value && canStepSearch(searchHistory.value, 1),
+);
+
+let cancelHistoryRestore: (() => void) | null = null;
+
+/** 기록의 검색을 다시 조회하고, 떠날 때 보던 위치로 되돌린다. 옮겼으면 true */
+const stepSearchHistory = (delta: number): boolean => {
+  if (isSubscriptionTab.value) return false;
+  const moved = stepSearch(
+    withPosition(searchHistory.value, captureListPosition()),
+    delta,
+  );
+  if (!moved) return false;
+
+  const target = moved.entries[moved.index];
+  searchHistory.value = moved;
+  searchQuery.value = target.query;
+  // 언어·인기 범위는 필터 메뉴에서 바꾼 것과 같게 설정에도 남긴다. 화면에
+  // 돌아올 때 설정을 다시 읽으므로, 남기지 않으면 필터 메뉴만 옛 값으로 돌아간다
+  if (target.language !== downloaderLanguage.value) {
+    downloaderLanguage.value = target.language;
+    void ipcRenderer.invoke("set-config", {
+      key: "downloaderLanguage",
+      value: target.language,
+    });
+  }
+  if (target.popularity !== downloaderPopularity.value) {
+    downloaderPopularity.value = target.popularity;
+    void ipcRenderer.invoke("set-config", {
+      key: "downloaderPopularity",
+      value: target.popularity,
+    });
+  }
+  runSearch();
+
+  cancelHistoryRestore?.();
+  cancelHistoryRestore = null;
+  const position = target.position;
+  if (position) {
+    cancelHistoryRestore = runWhenReady(
+      () =>
+        Boolean(getActiveVirtualizer()) &&
+        shownCount.value > 0 &&
+        !isLoading.value,
+      () => {
+        currentPage.value = clampPage(position.page, totalCount.value);
+        scrollToIndexWhenReady(position.index);
+      },
+    );
+  }
+  return true;
+};
+
+/** 마우스 옆 버튼(뒤로·앞으로) */
+const handleMouseNavigation = (event: MouseEvent) => {
+  const delta = event.button === 3 ? -1 : event.button === 4 ? 1 : 0;
+  if (delta === 0) return;
+  event.preventDefault();
+  stepSearchHistory(delta);
 };
 
 /**
@@ -1246,7 +1345,7 @@ useSearchPersistence(searchQuery, "downloader-search-query");
 </script>
 
 <template>
-  <div class="flex h-full flex-col gap-4">
+  <div class="flex h-full flex-col gap-4" @mouseup="handleMouseNavigation">
     <div
       v-if="showDownloadPathWarning"
       role="status"
@@ -1445,13 +1544,34 @@ useSearchPersistence(searchQuery, "downloader-search-query");
           @changed="subscriptionKey++"
           @refresh="refreshSubscriptionFeed"
         />
-        <SmartSearchInput
-          v-else
-          id="search-input"
-          v-model="searchQuery"
-          placeholder="예: artist:작가명 female:sole_female -female:guro"
-          @keyup.enter="handleSearch"
-        />
+        <div v-else class="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="icon"
+            class="shrink-0"
+            :disabled="!canSearchBack"
+            title="이전 검색 (Alt+←)"
+            @click="stepSearchHistory(-1)"
+          >
+            <Icon icon="solar:arrow-left-linear" class="h-5 w-5" />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            class="shrink-0"
+            :disabled="!canSearchForward"
+            title="다음 검색 (Alt+→)"
+            @click="stepSearchHistory(1)"
+          >
+            <Icon icon="solar:arrow-right-linear" class="h-5 w-5" />
+          </Button>
+          <SmartSearchInput
+            id="search-input"
+            v-model="searchQuery"
+            placeholder="예: artist:작가명 female:sole_female -female:guro"
+            @keyup.enter="handleSearch"
+          />
+        </div>
       </template>
 
       <template #preset>
