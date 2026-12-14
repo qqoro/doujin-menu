@@ -1,4 +1,11 @@
 /**
+ * `artist:이름` 같은 검색어 한 항목. 검색어는 공백으로 항목을 나누므로 이름의
+ * 공백은 `_`로 바꾼다. 라이브러리에 저장된 이름도 같은 형태다.
+ */
+export const searchTerm = (prefix: string, name: string): string =>
+  `${prefix}:${name.replaceAll(" ", "_")}`;
+
+/**
  * 검색어 문자열에서 항목 하나를 켜고 끈다. 태그·작가·그룹·시리즈·캐릭터 칩
  * 클릭이 전부 같은 동작이다.
  *

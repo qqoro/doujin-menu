@@ -8,6 +8,8 @@
  * 갈라지므로, 전부 여기서 하나의 모양으로 맞춘다.
  */
 
+import { searchTerm } from "./searchQuery";
+
 export type TagKind = "female" | "male" | "tag";
 
 export interface TagParts {
@@ -52,7 +54,7 @@ export const toTagParts = (tag: TagSource): TagParts => {
  */
 export const tagSearchTerm = (tag: TagSource): string => {
   const { kind, name } = toTagParts(tag);
-  return `${kind}:${name}`;
+  return searchTerm(kind, name);
 };
 
 const TONE: Record<TagSurface, Record<TagKind, string>> = {

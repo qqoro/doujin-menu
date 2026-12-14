@@ -181,7 +181,7 @@ describe("buildDetailRows", () => {
       "character",
     ]);
     expect(rows.find((row) => row.key === "artist")?.items).toEqual([
-      { text: "sample artist", term: "artist:sample artist" },
+      { text: "sample artist", term: "artist:sample_artist" },
     ]);
     expect(rows.find((row) => row.key === "id")?.items).toEqual([
       { text: "3184920", term: "id:3184920" },

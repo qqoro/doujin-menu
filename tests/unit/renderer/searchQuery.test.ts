@@ -1,8 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
   findSpacedPrefixTerm,
+  searchTerm,
   toggleSearchTerm,
 } from "../../../src/renderer/lib/searchQuery";
+
+describe("searchTerm", () => {
+  it("접두어와 이름을 잇는다", () => {
+    expect(searchTerm("artist", "abc")).toBe("artist:abc");
+  });
+
+  it("이름의 공백은 _로 바꿔 한 항목으로 남긴다", () => {
+    expect(searchTerm("female", "big breasts")).toBe("female:big_breasts");
+    expect(toggleSearchTerm("artist:x", searchTerm("group", "foo bar"))).toBe(
+      "artist:x group:foo_bar",
+    );
+  });
+});
 
 describe("toggleSearchTerm", () => {
   it("빈 검색어에 항목 추가", () => {

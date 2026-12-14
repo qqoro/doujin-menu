@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ProxiedImage from "@/components/common/ProxiedImage.vue";
 import type { CardStatus } from "@/lib/galleryCard";
+import { searchTerm } from "@/lib/searchQuery";
 import type { GalleryDto } from "@/../types/ipc";
 import {
   HoverCardContent,
@@ -72,7 +73,7 @@ const languageText = computed(
               class="min-w-0 truncate"
               :credits="gallery"
               :fields="['artist']"
-              @select="copyTerm(`${$event.prefix}:${$event.name}`)"
+              @select="copyTerm(searchTerm($event.prefix, $event.name))"
             />
             <span v-if="languageText" class="shrink-0">{{ languageText }}</span>
             <span class="flex shrink-0">

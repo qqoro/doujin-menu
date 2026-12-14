@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useBookCard } from "@/composables/useBookCard";
 import { buildBookMetaLine } from "@/lib/bookCard";
-import type { CreditPrefix, MetaField } from "@/lib/cardLayout";
+import type { MetaField } from "@/lib/cardLayout";
+import { searchTerm } from "@/lib/searchQuery";
+import { tagSearchTerm } from "@/lib/tagBadge";
 import { IS_REMOTE } from "@/lib/runtime";
 import { Icon } from "@iconify/vue";
 import { computed, getCurrentInstance } from "vue";
@@ -26,12 +28,8 @@ const props = defineProps<{
   externalArchiveViewerPath?: string;
 }>();
 const emit = defineEmits([
-  "selectTag",
-  "excludeTag",
-  "selectArtist",
-  "selectGroup",
-  "selectSeries",
-  "selectCharacter",
+  /** 검색어에 이 항목을 넣거나 뺀다 */
+  "toggle-term",
   "toggle-favorite",
   "open-book-folder",
   "show-info",
@@ -60,18 +58,6 @@ const {
 } = useBookCard(props, emit);
 
 const metaParts = computed(() => buildBookMetaLine(props.book, META_FIELDS));
-
-/** 크레딧 클릭은 그 이름으로 필터를 건다. 다운로더는 같은 자리에서 복사를 한다 */
-const CREDIT_EVENT = {
-  artist: "selectArtist",
-  group: "selectGroup",
-  series: "selectSeries",
-  character: "selectCharacter",
-} as const satisfies Record<CreditPrefix, string>;
-
-const handleCreditSelect = (credit: { prefix: CreditPrefix; name: string }) => {
-  emit(CREDIT_EVENT[credit.prefix], credit.name);
-};
 
 const instance = getCurrentInstance();
 
@@ -130,22 +116,29 @@ const handleClick = (event: MouseEvent) => {
 
           <CreditsLine
             class="text-muted-foreground text-[0.78125em]"
-            :class="{ 'pointer-events-none': !hasListener('onSelectArtist') }"
+            :class="{ 'pointer-events-none': !hasListener('onToggleTerm') }"
             :credits="credits"
-            @select="handleCreditSelect"
+            @select="
+              emit('toggle-term', searchTerm($event.prefix, $event.name))
+            "
+            @exclude="
+              emit('toggle-term', `-${searchTerm($event.prefix, $event.name)}`)
+            "
           />
 
           <div
             v-if="!hideTags"
             class="flex flex-wrap gap-1"
-            :class="{ 'pointer-events-none': !hasListener('onSelectTag') }"
+            :class="{ 'pointer-events-none': !hasListener('onToggleTerm') }"
           >
             <TagBadge
               v-for="tag in book.tags"
               :key="tag.name"
               :tag="tag.name"
-              @click.stop="emit('selectTag', tag.name)"
-              @contextmenu.prevent.stop="emit('excludeTag', tag.name)"
+              @click.stop="emit('toggle-term', tagSearchTerm(tag.name))"
+              @contextmenu.prevent.stop="
+                emit('toggle-term', `-${tagSearchTerm(tag.name)}`)
+              "
             />
           </div>
         </template>

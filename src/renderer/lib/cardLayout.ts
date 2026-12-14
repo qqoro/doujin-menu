@@ -14,6 +14,12 @@ export interface MetaPart {
 /** 크레딧 줄의 종류. 검색어 접두사와 같은 문자열입니다 */
 export type CreditPrefix = "artist" | "group" | "series" | "character";
 
+/** 크레딧 줄에서 누른 이름 하나 */
+export interface Credit {
+  prefix: CreditPrefix;
+  name: string;
+}
+
 export interface CreditSource {
   artists?: string[];
   groups?: string[];

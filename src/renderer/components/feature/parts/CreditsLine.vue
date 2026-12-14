@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { CreditPrefix, CreditSource } from "@/lib/cardLayout";
+import type { Credit, CreditPrefix, CreditSource } from "@/lib/cardLayout";
 import { Icon } from "@iconify/vue";
-import { computed } from "vue";
+import { computed, getCurrentInstance } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -13,9 +13,23 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  /** 이름 클릭. 복사할지 필터를 걸지는 화면이 정합니다 */
-  select: [credit: { prefix: CreditPrefix; name: string }];
+  /** 클릭. 복사할지 필터를 걸지는 화면이 정합니다 */
+  select: [credit: Credit];
+  /** 우클릭. 제외 조건으로 거는 화면만 연결합니다 */
+  exclude: [credit: Credit];
 }>();
+
+// 받는 쪽이 없으면 눌러지는 모양을 내지 않고, 우클릭도 카드 메뉴에 넘긴다
+const listeners = getCurrentInstance()?.vnode.props;
+const canSelect = !!listeners?.onSelect;
+const canExclude = !!listeners?.onExclude;
+
+const handleContextMenu = (event: MouseEvent, credit: Credit) => {
+  if (!canExclude) return;
+  event.preventDefault();
+  event.stopPropagation();
+  emit("exclude", credit);
+};
 
 /**
  * 그릴 크레딧 줄들.
@@ -70,11 +84,16 @@ const rows = computed(() => {
       <template v-if="row.names && row.names.length > 0">
         <template v-for="(name, index) in row.names" :key="name">
           <button
+            v-if="canSelect"
             class="m-0 cursor-pointer border-none bg-transparent p-0 text-left text-current hover:underline"
             @click.stop="emit('select', { prefix: row.prefix, name })"
+            @contextmenu="
+              handleContextMenu($event, { prefix: row.prefix, name })
+            "
           >
             {{ name }}
           </button>
+          <span v-else>{{ name }}</span>
           <span v-if="index < row.names.length - 1">,&nbsp;</span>
         </template>
       </template>

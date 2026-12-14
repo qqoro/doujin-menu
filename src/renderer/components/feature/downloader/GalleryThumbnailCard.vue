@@ -5,6 +5,7 @@ import { useGalleryCard } from "@/composables/useGalleryCard";
 import { useGallerySelectGestures } from "@/composables/useGallerySelectGestures";
 import type { CreditPrefix, MetaField } from "@/lib/cardLayout";
 import { buildMetaLine } from "@/lib/galleryCard";
+import { searchTerm } from "@/lib/searchQuery";
 import { Icon } from "@iconify/vue";
 import type { GalleryDto } from "@/../types/ipc";
 import { computed } from "vue";
@@ -46,6 +47,8 @@ const emit = defineEmits<{
   "request-delete": [gallery: GalleryDto];
   /** 선택하려 했다. 범위로 볼지 무시할지는 페이지가 정한다 */
   "toggle-select": [gallery: GalleryDto, range: boolean];
+  /** 검색어에 이 항목을 넣거나 뺀다 */
+  "toggle-term": [term: string];
 }>();
 
 // 템플릿에 배열 리터럴을 직접 쓰면 vue-tsc가 `string[]`로 추론해 걸린다
@@ -64,7 +67,6 @@ const {
   handleReadNow,
   handleDownload,
   handleDeleteGallery,
-  copyToClipboard,
 } = useGalleryCard(props, emit);
 
 const {
@@ -145,7 +147,10 @@ const {
         class="pointer-events-auto mt-0.5 text-[11.5px] opacity-95"
         :credits="props.gallery"
         :fields="CREDIT_FIELDS"
-        @select="copyToClipboard(`${$event.prefix}:${$event.name}`)"
+        @select="emit('toggle-term', searchTerm($event.prefix, $event.name))"
+        @exclude="
+          emit('toggle-term', `-${searchTerm($event.prefix, $event.name)}`)
+        "
       />
       <MetaLine class="mt-1 opacity-80" :parts="metaParts" />
     </div>

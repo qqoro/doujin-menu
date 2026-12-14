@@ -27,7 +27,6 @@ import {
   type LibraryFilterState,
 } from "@/lib/libraryFilters";
 import { toggleSearchTerm } from "@/lib/searchQuery";
-import { tagSearchTerm } from "@/lib/tagBadge";
 import { nextFocusIndex, type FocusDirection } from "@/lib/gridNavigation";
 import {
   DropdownMenu,
@@ -560,14 +559,6 @@ onUnmounted(() => {
 const toggleTerm = (term: string) => {
   searchQuery.value = toggleSearchTerm(searchQuery.value, term);
 };
-
-const toggleTag = (tag: string) => toggleTerm(tagSearchTerm(tag));
-const excludeTag = (tag: string) => toggleTerm(`-${tagSearchTerm(tag)}`);
-const toggleArtist = (artist: string) => toggleTerm(`artist:${artist}`);
-const toggleGroup = (group: string) => toggleTerm(`group:${group}`);
-const toggleSeries = (series: string) => toggleTerm(`series:${series}`);
-const toggleCharacter = (character: string) =>
-  toggleTerm(`character:${character}`);
 
 // 정렬 메뉴는 D키 순환(SORT_CYCLE)과 같은 순서로 세운다. 목록이 한 곳에만
 // 있어야 둘이 어긋나지 않는다. 랜덤은 순환에서 제외된 값이라 끝에 따로 붙인다
@@ -1151,10 +1142,7 @@ const {
                     :external-archive-viewer-path="
                       config?.externalArchiveViewerPath
                     "
-                    @select-tag="toggleTag"
-                    @exclude-tag="excludeTag"
-                    @select-artist="toggleArtist"
-                    @select-group="toggleGroup"
+                    @toggle-term="toggleTerm"
                     @toggle-favorite="handleToggleFavorite"
                     @open-book-folder="handleOpenFolder"
                     @show-info="handleShowInfo"
@@ -1196,12 +1184,7 @@ const {
                   :external-archive-viewer-path="
                     config?.externalArchiveViewerPath
                   "
-                  @select-tag="toggleTag"
-                  @exclude-tag="excludeTag"
-                  @select-artist="toggleArtist"
-                  @select-group="toggleGroup"
-                  @select-series="toggleSeries"
-                  @select-character="toggleCharacter"
+                  @toggle-term="toggleTerm"
                   @toggle-favorite="handleToggleFavorite"
                   @open-book-folder="handleOpenFolder"
                   @show-info="handleShowInfo"

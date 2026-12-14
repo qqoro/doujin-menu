@@ -5,6 +5,7 @@
 
 import type { MetaField, MetaPart } from "./cardLayout";
 import { formatPublishDate } from "./formatDate";
+import { searchTerm } from "./searchQuery";
 import { tagSearchTerm, toTagParts, type TagSource } from "./tagBadge";
 
 export type CardStatusKind = "owned" | "downloading" | "failed" | "idle";
@@ -157,7 +158,7 @@ export interface DetailSource {
  */
 export const buildDetailRows = (gallery: DetailSource): DetailRow[] => {
   const names = (prefix: string, list: string[]): DetailItem[] =>
-    list.map((name) => ({ text: name, term: `${prefix}:${name}` }));
+    list.map((name) => ({ text: name, term: searchTerm(prefix, name) }));
 
   const languageText =
     gallery.languageName?.local || gallery.languageName?.english;

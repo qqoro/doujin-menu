@@ -5,6 +5,8 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useBookCard } from "@/composables/useBookCard";
 import { buildBookMetaLine } from "@/lib/bookCard";
 import type { CreditPrefix, MetaField } from "@/lib/cardLayout";
+import { searchTerm } from "@/lib/searchQuery";
+import { tagSearchTerm } from "@/lib/tagBadge";
 import { Icon } from "@iconify/vue";
 import { computed, ref } from "vue";
 import type { Book } from "../../../types/ipc";
@@ -25,10 +27,8 @@ const props = defineProps<{
   externalArchiveViewerPath?: string;
 }>();
 const emit = defineEmits([
-  "selectTag",
-  "excludeTag",
-  "selectArtist",
-  "selectGroup",
+  /** 검색어에 이 항목을 넣거나 뺀다 */
+  "toggle-term",
   "toggle-favorite",
   "open-book-folder",
   "show-info",
@@ -60,13 +60,6 @@ const metaParts = computed(() => buildBookMetaLine(props.book, META_FIELDS));
 
 // 태그 영역 펼침 상태. 펼치면 오버레이가 표지 위로 자라 카드 높이는 그대로다
 const isTagsExpanded = ref(false);
-
-const handleCreditSelect = (credit: { prefix: CreditPrefix; name: string }) => {
-  emit(
-    credit.prefix === "artist" ? "selectArtist" : "selectGroup",
-    credit.name,
-  );
-};
 </script>
 
 <template>
@@ -97,7 +90,12 @@ const handleCreditSelect = (credit: { prefix: CreditPrefix; name: string }) => {
             class="pointer-events-auto mt-0.5 text-[11.5px] opacity-95"
             :credits="credits"
             :fields="CREDIT_FIELDS"
-            @select="handleCreditSelect"
+            @select="
+              emit('toggle-term', searchTerm($event.prefix, $event.name))
+            "
+            @exclude="
+              emit('toggle-term', `-${searchTerm($event.prefix, $event.name)}`)
+            "
           />
           <MetaLine class="mt-1 opacity-80" :parts="metaParts" />
 
@@ -122,8 +120,12 @@ const handleCreditSelect = (credit: { prefix: CreditPrefix; name: string }) => {
                 :tag="tag.name"
                 surface="scrim"
                 class="flex-shrink-0"
-                @click.prevent.stop="emit('selectTag', tag.name)"
-                @contextmenu.prevent.stop="emit('excludeTag', tag.name)"
+                @click.prevent.stop="
+                  emit('toggle-term', tagSearchTerm(tag.name))
+                "
+                @contextmenu.prevent.stop="
+                  emit('toggle-term', `-${tagSearchTerm(tag.name)}`)
+                "
               />
             </div>
             <button

@@ -7,6 +7,7 @@ import { useGallerySelectGestures } from "@/composables/useGallerySelectGestures
 import type { MetaField } from "@/lib/cardLayout";
 import { listCardScaleStyle, listThumbnailSize } from "@/lib/cardLayout";
 import { buildMetaLine } from "@/lib/galleryCard";
+import { searchTerm } from "@/lib/searchQuery";
 import { tagSearchTerm } from "@/lib/tagBadge";
 import { useUiStore } from "@/store/uiStore";
 import { Icon } from "@iconify/vue";
@@ -50,6 +51,8 @@ const emit = defineEmits<{
   "request-delete": [gallery: GalleryDto];
   /** 선택하려 했다. 범위로 볼지 무시할지는 페이지가 정한다 */
   "toggle-select": [gallery: GalleryDto, range: boolean];
+  /** 검색어에 이 항목을 넣거나 뺀다 */
+  "toggle-term": [term: string];
 }>();
 
 const uiStore = useUiStore();
@@ -186,7 +189,12 @@ const {
           <CreditsLine
             class="text-muted-foreground text-[0.78125em]"
             :credits="props.gallery"
-            @select="copyToClipboard(`${$event.prefix}:${$event.name}`)"
+            @select="
+              emit('toggle-term', searchTerm($event.prefix, $event.name))
+            "
+            @exclude="
+              emit('toggle-term', `-${searchTerm($event.prefix, $event.name)}`)
+            "
           />
         </div>
 
@@ -196,9 +204,9 @@ const {
             v-for="tag in props.gallery.tags"
             :key="`${tag.type}:${tag.name}`"
             :tag="tag"
-            @click.stop="copyToClipboard(tagSearchTerm(tag))"
+            @click.stop="emit('toggle-term', tagSearchTerm(tag))"
             @contextmenu.prevent.stop="
-              copyToClipboard(`-${tagSearchTerm(tag)}`)
+              emit('toggle-term', `-${tagSearchTerm(tag)}`)
             "
           />
         </div>

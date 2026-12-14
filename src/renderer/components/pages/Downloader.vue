@@ -67,6 +67,7 @@ import {
   type GalleryChunk,
   type SelectionEntry,
 } from "@/lib/gallerySelection";
+import { toggleSearchTerm } from "@/lib/searchQuery";
 import { LANGUAGE_OPTIONS, withLanguage } from "@/lib/subscriptionQuery";
 import {
   canStepSearch,
@@ -854,6 +855,16 @@ const handleSearch = () => {
     popularity: downloaderPopularity.value,
     position: null,
   });
+};
+
+/** 카드의 작가·태그 클릭. 구독 피드에서 눌렀으면 검색 탭으로 넘어가 검색한다 */
+const toggleTerm = async (term: string) => {
+  searchQuery.value = toggleSearchTerm(searchQuery.value, term);
+  if (isSubscriptionTab.value) {
+    activeTab.value = "search";
+    await nextTick();
+  }
+  handleSearch();
 };
 
 const canSearchBack = computed(
@@ -1878,6 +1889,7 @@ useSearchPersistence(searchQuery, "downloader-search-query");
                     )
                 "
                 @select-gallery="handleSelectGallery"
+                @toggle-term="toggleTerm"
                 @preview-gallery="
                   (gallery) => {
                     handleSelectGallery(gallery);
@@ -1949,6 +1961,7 @@ useSearchPersistence(searchQuery, "downloader-search-query");
                     )
                 "
                 @select-gallery="handleSelectGallery"
+                @toggle-term="toggleTerm"
                 @preview-gallery="
                   (gallery) => {
                     handleSelectGallery(gallery);
