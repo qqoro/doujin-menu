@@ -165,6 +165,8 @@ const emptyTerms = (): ExcludeTerms => ({
   titleTerms: [],
   idTerms: [],
   idRanges: [],
+  pageRanges: [],
+  ratingRanges: [],
   artistTerms: [],
   tagTerms: [],
   seriesTerms: [],

@@ -15,8 +15,8 @@ import { naturalSort } from "../utils/index.js";
 import { whereUnderPath } from "../utils/libraryPath.js";
 import { store as configStore } from "./configHandler.js";
 
-/** `id:>3000000` 같은 히토미 ID 범위 조건. 양끝은 포함이다 */
-export interface IdRange {
+/** `id:>3000000` `page:>100` 같은 숫자 범위 조건. 양끝은 포함이다 */
+export interface NumberRange {
   min?: number;
   max?: number;
 }
@@ -24,7 +24,9 @@ export interface IdRange {
 export interface ExcludeTerms {
   titleTerms: string[];
   idTerms: string[];
-  idRanges: IdRange[];
+  idRanges: NumberRange[];
+  pageRanges: NumberRange[];
+  ratingRanges: NumberRange[];
   artistTerms: string[];
   tagTerms: string[];
   seriesTerms: string[];
@@ -38,8 +40,13 @@ export interface ParsedSearchTerms extends ExcludeTerms {
   exclude: ExcludeTerms;
 }
 
-const PREFIXED_TERM_REGEX =
-  /(-?)(id|artist|group|type|language|series|character|tag):(.+?)(?=\s+(?!(?:-?(?:id|artist|group|type|language|series|character|tag)):)|\s*-?(?:id|artist|group|type|language|series|character|tag):|$)/g;
+const SEARCH_PREFIXES =
+  "id|page|rating|artist|group|type|language|series|character|tag";
+
+const PREFIXED_TERM_REGEX = new RegExp(
+  `(-?)(${SEARCH_PREFIXES}):(.+?)(?=\\s+(?!(?:-?(?:${SEARCH_PREFIXES})):)|\\s*-?(?:${SEARCH_PREFIXES}):|$)`,
+  "g",
+);
 
 /**
  * 숫자만으로 이루어진 낱말인지. `id:`를 붙이지 않아도 히토미 ID로 찾아주려고
@@ -48,19 +55,19 @@ const PREFIXED_TERM_REGEX =
 const isNumericTerm = (term: string): boolean => /^\d+$/.test(term);
 
 /** `>3000000` `<=3200000` `3000000-3200000` `3000000~3200000` */
-const ID_RANGE_REGEX = /^(?:(>=?|<=?)(\d+)|(\d+)\s*[-~]\s*(\d+))$/;
+const RANGE_REGEX = /^(?:(>=?|<=?)(\d+)|(\d+)\s*[-~]\s*(\d+))$/;
 
 /**
- * `id:` 뒤가 범위 표현이면 범위로, 아니면 null(= 기존대로 정확히 일치).
- * 시작이 끝보다 크게 적힌 경우는 뒤집어 받는다.
+ * 범위 표현이면 범위로, 아니면 null. 시작이 끝보다 크게 적힌 경우는 뒤집어 받는다.
+ * `id:`는 null이면 문자열 그대로 정확히 일치시킨다.
  */
-const parseIdRange = (value: string): IdRange | null => {
-  const match = ID_RANGE_REGEX.exec(value.replace(/\s+/g, ""));
+const parseNumberRange = (value: string): NumberRange | null => {
+  const match = RANGE_REGEX.exec(value.replace(/\s+/g, ""));
   if (!match) return null;
 
   const [, operator, operand, from, to] = match;
 
-  // ID는 정수라 초과·미만은 경계를 한 칸 밀어 포함 범위로 바꿔 둔다
+  // 정수 컬럼이라 초과·미만은 경계를 한 칸 밀어 포함 범위로 바꿔 둔다
   if (operator) {
     const bound = Number(operand);
     if (operator === ">") return { min: bound + 1 };
@@ -74,12 +81,24 @@ const parseIdRange = (value: string): IdRange | null => {
   return start <= end ? { min: start, max: end } : { min: end, max: start };
 };
 
+/** `page:` `rating:` 뒤의 값. 숫자 하나는 그 값과 같은 것만, 숫자가 아니면 null */
+const parseNumberCondition = (value: string): NumberRange | null => {
+  const range = parseNumberRange(value);
+  if (range) return range;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const exact = Number(trimmed);
+  return { min: exact, max: exact };
+};
+
 // 검색어 문자열을 프리픽스별로 분류하여 반환
 export function parseSearchQuery(searchQuery: string): ParsedSearchTerms {
   const result: ParsedSearchTerms = {
     titleTerms: [],
     idTerms: [],
     idRanges: [],
+    pageRanges: [],
+    ratingRanges: [],
     artistTerms: [],
     tagTerms: [],
     seriesTerms: [],
@@ -91,6 +110,8 @@ export function parseSearchQuery(searchQuery: string): ParsedSearchTerms {
       titleTerms: [],
       idTerms: [],
       idRanges: [],
+      pageRanges: [],
+      ratingRanges: [],
       artistTerms: [],
       tagTerms: [],
       seriesTerms: [],
@@ -122,12 +143,22 @@ export function parseSearchQuery(searchQuery: string): ParsedSearchTerms {
     const target = isNegated ? result.exclude : result;
     switch (prefix) {
       case "id": {
-        const range = parseIdRange(value);
+        const range = parseNumberRange(value);
         if (range) {
           target.idRanges.push(range);
         } else {
           target.idTerms.push(value);
         }
+        break;
+      }
+      case "page": {
+        const range = parseNumberCondition(value);
+        if (range) target.pageRanges.push(range);
+        break;
+      }
+      case "rating": {
+        const range = parseNumberCondition(value);
+        if (range) target.ratingRanges.push(range);
         break;
       }
       case "artist":
@@ -396,6 +427,45 @@ function buildFilteredQuery(
   return mainQuery;
 }
 
+/** hitomi_id는 문자열 컬럼이라 정렬과 마찬가지로 숫자로 바꿔 비교한다 */
+const HITOMI_ID_EXPR = "CAST(sub.hitomi_id AS INTEGER)";
+/** page_count 0은 페이지를 셀 수 없었던 책이라 NULL과 같이 "모름"으로 본다 */
+const PAGE_EXPR = "NULLIF(sub.page_count, 0)";
+
+const rangeConditions = (expr: string, range: NumberRange) => {
+  const conditions: string[] = [];
+  const bindings: number[] = [];
+  if (range.min !== undefined) {
+    conditions.push(`${expr} >= ?`);
+    bindings.push(range.min);
+  }
+  if (range.max !== undefined) {
+    conditions.push(`${expr} <= ?`);
+    bindings.push(range.max);
+  }
+  return { sql: conditions.join(" AND "), bindings };
+};
+
+/** 값을 모르는(NULL) 책은 비교 결과가 NULL이라 자연히 빠진다 */
+const whereInRange = (
+  query: Knex.QueryBuilder,
+  expr: string,
+  range: NumberRange,
+) => {
+  const { sql, bindings } = rangeConditions(expr, range);
+  query.whereRaw(sql, bindings);
+};
+
+/** 범위를 빼는 조건이 값을 모르는 책까지 지우면 안 되므로 NULL을 따로 살린다 */
+const whereNotInRange = (
+  query: Knex.QueryBuilder,
+  expr: string,
+  range: NumberRange,
+) => {
+  const { sql, bindings } = rangeConditions(expr, range);
+  query.whereRaw(`(NOT (${sql}) OR ${expr} IS NULL)`, bindings);
+};
+
 /**
  * 검색어 조건을 `sub` 별칭의 Book 쿼리에 붙인다.
  * 시리즈 검색도 소속 책을 `sub`로 두고 같은 조건을 쓴다.
@@ -406,6 +476,8 @@ export function applySearchTerms(
     titleTerms,
     idTerms,
     idRanges,
+    pageRanges,
+    ratingRanges,
     artistTerms,
     tagTerms,
     seriesTerms,
@@ -419,15 +491,10 @@ export function applySearchTerms(
   if (idTerms.length > 0) {
     mainQuery.whereIn("sub.hitomi_id", idTerms);
   }
-  // hitomi_id는 문자열 컬럼이라 정렬과 마찬가지로 숫자로 바꿔 비교한다.
-  // ID가 없는 책은 CAST 결과가 NULL이라 자연히 빠진다
-  for (const range of idRanges) {
-    if (range.min !== undefined) {
-      mainQuery.whereRaw("CAST(sub.hitomi_id AS INTEGER) >= ?", [range.min]);
-    }
-    if (range.max !== undefined) {
-      mainQuery.whereRaw("CAST(sub.hitomi_id AS INTEGER) <= ?", [range.max]);
-    }
+  for (const range of idRanges) whereInRange(mainQuery, HITOMI_ID_EXPR, range);
+  for (const range of pageRanges) whereInRange(mainQuery, PAGE_EXPR, range);
+  for (const range of ratingRanges) {
+    whereInRange(mainQuery, "sub.rating", range);
   }
   if (artistTerms.length > 0) {
     for (const artist of artistTerms) {
@@ -513,22 +580,14 @@ export function applySearchTerms(
   if (exclude.idTerms.length > 0) {
     mainQuery.whereNotIn("sub.hitomi_id", exclude.idTerms);
   }
-  // 범위를 빼는 조건이 ID 없는 책까지 지우면 안 되므로 NULL을 따로 살린다
   for (const range of exclude.idRanges) {
-    const conditions: string[] = [];
-    const bindings: number[] = [];
-    if (range.min !== undefined) {
-      conditions.push("CAST(sub.hitomi_id AS INTEGER) >= ?");
-      bindings.push(range.min);
-    }
-    if (range.max !== undefined) {
-      conditions.push("CAST(sub.hitomi_id AS INTEGER) <= ?");
-      bindings.push(range.max);
-    }
-    mainQuery.whereRaw(
-      `(NOT (${conditions.join(" AND ")}) OR sub.hitomi_id IS NULL)`,
-      bindings,
-    );
+    whereNotInRange(mainQuery, HITOMI_ID_EXPR, range);
+  }
+  for (const range of exclude.pageRanges) {
+    whereNotInRange(mainQuery, PAGE_EXPR, range);
+  }
+  for (const range of exclude.ratingRanges) {
+    whereNotInRange(mainQuery, "sub.rating", range);
   }
   if (exclude.artistTerms.length > 0) {
     for (const artist of exclude.artistTerms) {

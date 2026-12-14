@@ -187,6 +187,51 @@ describe("parseSearchQuery", () => {
     });
   });
 
+  describe("페이지·별점 조건", () => {
+    it("page:>100 → 101 이상", () => {
+      expect(parseSearchQuery("page:>100").pageRanges).toEqual([{ min: 101 }]);
+    });
+
+    it("page:100-200 → 양끝 포함 구간", () => {
+      expect(parseSearchQuery("page:100-200").pageRanges).toEqual([
+        { min: 100, max: 200 },
+      ]);
+    });
+
+    it("page:24 → 정확히 그 값", () => {
+      expect(parseSearchQuery("page:24").pageRanges).toEqual([
+        { min: 24, max: 24 },
+      ]);
+    });
+
+    it("rating:>=4, rating:0", () => {
+      expect(parseSearchQuery("rating:>=4").ratingRanges).toEqual([{ min: 4 }]);
+      expect(parseSearchQuery("rating:0").ratingRanges).toEqual([
+        { min: 0, max: 0 },
+      ]);
+    });
+
+    it("-page:<20 → exclude.pageRanges에 분류", () => {
+      const result = parseSearchQuery("-page:<20");
+      expect(result.pageRanges).toEqual([]);
+      expect(result.exclude.pageRanges).toEqual([{ max: 19 }]);
+    });
+
+    it("숫자가 아닌 값은 버린다", () => {
+      const result = parseSearchQuery("page:abc");
+      expect(result.pageRanges).toEqual([]);
+      expect(result.titleTerms).toEqual([]);
+    });
+
+    it("다른 조건·제목과 함께 쓸 수 있다", () => {
+      const result = parseSearchQuery("page:>100 artist:abc 제목 rating:5");
+      expect(result.pageRanges).toEqual([{ min: 101 }]);
+      expect(result.ratingRanges).toEqual([{ min: 5, max: 5 }]);
+      expect(result.artistTerms).toEqual(["abc"]);
+      expect(result.titleTerms).toEqual(["제목"]);
+    });
+  });
+
   describe("대소문자 무시", () => {
     it("ARTIST:ABC → 소문자로 변환", () => {
       const result = parseSearchQuery("ARTIST:ABC");
@@ -994,6 +1039,49 @@ describe("handleGetBooks - 통합 테스트", () => {
 
       const ids = await getResultIds({ searchQuery: "-tag:female:ahegao" });
       expect(ids).toEqual([book2.id]);
+    });
+  });
+
+  describe("페이지·별점 조건", () => {
+    it("page:>100 → 페이지 수를 모르는 책은 빠진다", async () => {
+      const big = await seedBook(db, { path: "/a", page_count: 150 });
+      await seedBook(db, { path: "/b", page_count: 100 });
+      await seedBook(db, { path: "/c", page_count: null });
+      await seedBook(db, { path: "/d", page_count: 0 });
+
+      const ids = await getResultIds({ searchQuery: "page:>100" });
+      expect(ids).toEqual([big.id]);
+    });
+
+    it("page:<10 → page_count 0은 0페이지가 아니라 모름으로 본다", async () => {
+      const small = await seedBook(db, { path: "/a", page_count: 5 });
+      await seedBook(db, { path: "/b", page_count: 0 });
+
+      const ids = await getResultIds({ searchQuery: "page:<10" });
+      expect(ids).toEqual([small.id]);
+    });
+
+    it("-page:<20 → 페이지 수를 모르는 책은 남긴다", async () => {
+      await seedBook(db, { path: "/a", page_count: 10 });
+      const big = await seedBook(db, { path: "/b", page_count: 30 });
+      const unknown = await seedBook(db, { path: "/c", page_count: null });
+
+      const ids = await getResultIds({ searchQuery: "-page:<20" });
+      expect(ids).toEqual([big.id, unknown.id].sort());
+    });
+
+    it("rating:>=4 / rating:0", async () => {
+      const five = await seedBook(db, { path: "/a", rating: 5 });
+      const four = await seedBook(db, { path: "/b", rating: 4 });
+      await seedBook(db, { path: "/c", rating: 2 });
+      const none = await seedBook(db, { path: "/d" });
+
+      expect(await getResultIds({ searchQuery: "rating:>=4" })).toEqual(
+        [five.id, four.id].sort(),
+      );
+      expect(await getResultIds({ searchQuery: "rating:0" })).toEqual([
+        none.id,
+      ]);
     });
   });
 
