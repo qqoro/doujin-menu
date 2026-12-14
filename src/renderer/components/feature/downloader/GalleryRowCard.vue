@@ -2,6 +2,7 @@
 import ProxiedImage from "@/components/common/ProxiedImage.vue";
 import TagBadge from "@/components/common/TagBadge.vue";
 import { Button } from "@/components/ui/button";
+import { copyText } from "@/composables/copyText";
 import { useGalleryCard } from "@/composables/useGalleryCard";
 import { useGallerySelectGestures } from "@/composables/useGallerySelectGestures";
 import type { MetaField } from "@/lib/cardLayout";
@@ -85,7 +86,6 @@ const {
   handleReadNow,
   handleDownload,
   handleDeleteGallery,
-  copyToClipboard,
 } = useGalleryCard(props, emit);
 
 const {
@@ -178,11 +178,9 @@ const {
             class="text-muted-foreground @max-md/row:flex-wrap"
             interactive
             :parts="metaParts"
-            @select="copyToClipboard(`id:${props.gallery.id}`)"
+            @select="copyText(`id:${props.gallery.id}`)"
             @context="
-              copyToClipboard(
-                `https://hitomi.la/galleries/${props.gallery.id}.html`,
-              )
+              copyText(`https://hitomi.la/galleries/${props.gallery.id}.html`)
             "
           />
 

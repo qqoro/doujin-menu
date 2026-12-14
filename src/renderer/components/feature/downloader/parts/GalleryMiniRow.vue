@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ProxiedImage from "@/components/common/ProxiedImage.vue";
+import { copyText } from "@/composables/copyText";
 import type { CardStatus } from "@/lib/galleryCard";
 import { searchTerm } from "@/lib/searchQuery";
 import type { GalleryDto } from "@/../types/ipc";
@@ -10,7 +11,6 @@ import {
   HoverCardTrigger,
 } from "reka-ui";
 import { computed } from "vue";
-import { toast } from "vue-sonner";
 import CreditsLine from "../../parts/CreditsLine.vue";
 import GalleryStatusBadge from "./GalleryStatusBadge.vue";
 
@@ -25,16 +25,6 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ select: [gallery: GalleryDto] }>();
-
-const copyTerm = async (term: string) => {
-  const text = term.replaceAll(" ", "_");
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success(`${text}가 클립보드에 복사되었습니다.`, { duration: 750 });
-  } catch {
-    toast.error("복사 실패");
-  }
-};
 
 const referer = computed(
   () => `https://hitomi.la/reader/${props.gallery.id}.html`,
@@ -73,7 +63,7 @@ const languageText = computed(
               class="min-w-0 truncate"
               :credits="gallery"
               :fields="['artist']"
-              @select="copyTerm(searchTerm($event.prefix, $event.name))"
+              @select="copyText(searchTerm($event.prefix, $event.name))"
             />
             <span v-if="languageText" class="shrink-0">{{ languageText }}</span>
             <span class="flex shrink-0">

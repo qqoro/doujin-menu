@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { Button } from "@/components/ui/button";
+import { copyText } from "@/composables/copyText";
 import { Icon } from "@iconify/vue";
-import { toast } from "vue-sonner";
 
 const props = defineProps<{ value: string; mono?: boolean }>();
 
-const copy = async () => {
-  await navigator.clipboard.writeText(props.value);
-  toast.success("복사했습니다.");
-};
+const copy = () => copyText(props.value, "복사했습니다.");
 </script>
 
 <template>

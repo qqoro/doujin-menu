@@ -5,13 +5,13 @@ import {
   PopoverAnchor,
   PopoverContent,
 } from "@/components/ui/popover";
+import { copyText } from "@/composables/copyText";
 import { useLookupData } from "@/composables/useLookupData";
 import { findSpacedPrefixTerm, type SpacedPrefixTerm } from "@/lib/searchQuery";
 import { Icon } from "@iconify/vue";
 import { watchDebounced } from "@vueuse/core";
 import type { HTMLAttributes, PropType, StyleValue } from "vue";
 import { computed, nextTick, ref, useAttrs, useTemplateRef, watch } from "vue";
-import { toast } from "vue-sonner";
 
 /**
  * 루트가 Popover라 DOM 요소가 없다. 그대로 두면 바깥에서 준 속성이 붙을 곳이
@@ -66,10 +66,7 @@ const pasteFromClipboard = async () => {
 };
 
 const copyToClipboard = () => {
-  if (props.modelValue) {
-    navigator.clipboard.writeText(props.modelValue);
-    toast.success("복사 되었습니다.");
-  }
+  if (props.modelValue) copyText(props.modelValue);
 };
 
 const isFocused = ref(false);

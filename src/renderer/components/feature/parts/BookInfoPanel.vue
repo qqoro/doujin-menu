@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import TagBadge from "@/components/common/TagBadge.vue";
+import { copyText } from "@/composables/copyText";
 import type { MetaPart } from "@/lib/cardLayout";
 import type { DetailRow, DetailRowKey } from "@/lib/galleryCard";
 import { Icon } from "@iconify/vue";
 import { useElementSize } from "@vueuse/core";
 import { computed, ref } from "vue";
-import { toast } from "vue-sonner";
 import MetaLine from "./MetaLine.vue";
 
 /**
@@ -38,16 +38,6 @@ const ASIDE_MIN_PANEL_WIDTH = 820;
 const panel = ref<HTMLElement | null>(null);
 const { width: panelWidth } = useElementSize(panel);
 const isWide = computed(() => panelWidth.value >= ASIDE_MIN_PANEL_WIDTH);
-
-const copyTerm = async (term: string) => {
-  const text = term.replaceAll(" ", "_");
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success(`${text}가 클립보드에 복사되었습니다.`, { duration: 750 });
-  } catch {
-    toast.error("복사 실패");
-  }
-};
 </script>
 
 <template>
@@ -93,9 +83,9 @@ const copyTerm = async (term: string) => {
                         ? '클릭: 검색어 복사'
                         : '클릭: 검색어 복사 · 우클릭: 제외 검색어 복사'
                     "
-                    @click="copyTerm(item.term)"
+                    @click="copyText(item.term)"
                     @contextmenu.prevent="
-                      row.key !== 'id' && copyTerm(`-${item.term}`)
+                      row.key !== 'id' && copyText(`-${item.term}`)
                     "
                   />
                 </slot>

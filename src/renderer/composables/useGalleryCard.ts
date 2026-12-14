@@ -111,15 +111,6 @@ export function useGalleryCard(
     emit?.("request-delete", props.gallery);
   };
 
-  // 클립보드에 복사 (RowCard용)
-  const copyToClipboard = async (text: string) => {
-    const formattedText = text.replaceAll(" ", "_");
-    await navigator.clipboard.writeText(formattedText);
-    toast.success(`${formattedText}가 클립보드에 복사되었습니다.`, {
-      duration: 750,
-    });
-  };
-
   /**
    * 카드 상태 판정을 하나로 모읍니다.
    *
@@ -164,6 +155,5 @@ export function useGalleryCard(
     handleReadNow,
     handleDownload,
     handleDeleteGallery,
-    copyToClipboard,
   };
 }

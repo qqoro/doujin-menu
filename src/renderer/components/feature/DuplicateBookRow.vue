@@ -9,6 +9,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { copyText } from "@/composables/copyText";
 import {
   buildBookMenuItems,
   buildCoverUrl,
@@ -44,11 +45,6 @@ const coverUrl = computed(() => buildCoverUrl(props.book.cover_path, 0));
 const credits = computed(() => ({
   artists: filterValidNames(props.book.artists).map((artist) => artist.name),
 }));
-
-const copyToClipboard = async (text: string) => {
-  await navigator.clipboard.writeText(text);
-  toast.success(`${text}가 클립보드에 복사되었습니다.`, { duration: 750 });
-};
 
 const showOfflineToast = () => {
   toast.warning("라이브러리 폴더에 접근할 수 없습니다.", {
@@ -177,11 +173,9 @@ const readingProgress = computed(() => {
                 v-if="part.key === 'id'"
                 class="m-0 cursor-pointer border-none bg-transparent p-0 font-bold whitespace-nowrap hover:underline"
                 :class="part.best ? 'text-foreground' : 'text-current'"
-                @click.stop="copyToClipboard(`id:${book.hitomi_id}`)"
+                @click.stop="copyText(`id:${book.hitomi_id}`)"
                 @contextmenu.prevent.stop="
-                  copyToClipboard(
-                    `https://hitomi.la/galleries/${book.hitomi_id}.html`,
-                  )
+                  copyText(`https://hitomi.la/galleries/${book.hitomi_id}.html`)
                 "
               >
                 {{ part.text }}
