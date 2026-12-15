@@ -19,13 +19,14 @@ import { PrefixIndex } from "../services/seriesDetection/prefixIndex.js";
 import type { SerializedIndexEntry } from "../services/seriesDetection/prefixIndex.js";
 import type { DetectionOptions } from "../services/seriesDetection/types.js";
 import { broadcast } from "../utils/broadcast.js";
+import { applySearchTerms } from "../services/bookSearch/searchConditions.js";
 import {
-  applySearchTerms,
-  mapBooksToResponse,
+  emptySearchTerms,
   parseSearchQuery,
   type ExcludeTerms,
   type ParsedSearchTerms,
-} from "./bookHandler.js";
+} from "../services/bookSearch/searchQuery.js";
+import { mapBooksToResponse } from "./bookHandler.js";
 import { store } from "./configHandler.js";
 
 // 전역 접두사 인덱스 (앱 시작 시 초기화)
@@ -134,30 +135,15 @@ function runSeriesDetectionInWorker(
   });
 }
 
-const emptyTerms = (): ExcludeTerms => ({
-  titleTerms: [],
-  idTerms: [],
-  idRanges: [],
-  pageRanges: [],
-  ratingRanges: [],
-  artistTerms: [],
-  tagTerms: [],
-  seriesTerms: [],
-  groupTerms: [],
-  typeTerms: [],
-  languageTerms: [],
-  characterTerms: [],
-});
-
 /** 책 조건을 하나씩 떼어 낸다. 조건마다 맞는 책이 서로 달라도 되게 하려는 것이다 */
 const splitBookTerms = (terms: ExcludeTerms): ParsedSearchTerms[] =>
   (Object.keys(terms) as (keyof ExcludeTerms)[])
     .filter((key) => key !== "titleTerms")
     .flatMap((key) =>
       (terms[key] as unknown[]).map((value) => ({
-        ...emptyTerms(),
+        ...emptySearchTerms(),
         [key]: [value],
-        exclude: emptyTerms(),
+        exclude: emptySearchTerms(),
       })),
     );
 

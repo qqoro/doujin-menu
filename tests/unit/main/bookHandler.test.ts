@@ -9,8 +9,8 @@ import {
 } from "vitest";
 import type { Knex } from "knex";
 import type { FilterParams } from "../../../src/types/ipc.js";
+import { parseSearchQuery } from "../../../src/main/services/bookSearch/searchQuery.js";
 import {
-  parseSearchQuery,
   extractKoreanTitle,
   normalizeSortBy,
   normalizeSortOrder,
