@@ -11,7 +11,7 @@ vi.mock("../../../src/main/handlers/configHandler.js", () => ({
 }));
 
 const scanFile = vi.fn();
-vi.mock("../../../src/main/handlers/directoryHandler.js", () => ({
+vi.mock("../../../src/main/services/bookScan/libraryScan.js", () => ({
   scanFile: (...args: unknown[]) => scanFile(...args),
 }));
 

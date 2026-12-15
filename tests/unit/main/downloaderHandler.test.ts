@@ -38,7 +38,7 @@ vi.mock("../../../src/main/handlers/configHandler.js", () => ({
 }));
 
 // 스캔 로직은 검색과 무관하므로 통째로 대체
-vi.mock("../../../src/main/handlers/directoryHandler.js", () => ({
+vi.mock("../../../src/main/services/bookScan/libraryScan.js", () => ({
   scanFile: vi.fn(),
 }));
 

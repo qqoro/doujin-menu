@@ -9,10 +9,8 @@ import {
   resolveInfoWriteTarget,
 } from "../services/bookInfo/infoFile.js";
 import type { BookInfoFields, BookInfoFile } from "../../types/ipc.js";
-import {
-  extractInfoTxtAndImageCountFromZip,
-  scanFile,
-} from "./directoryHandler.js";
+import { scanFile } from "../services/bookScan/libraryScan.js";
+import { extractInfoTxtAndImageCountFromZip } from "../services/bookScan/zipBook.js";
 
 const RELATIONS = [
   { key: "artists", table: "Artist", join: "BookArtist", fk: "artist_id" },

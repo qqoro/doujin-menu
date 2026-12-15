@@ -3,7 +3,7 @@ import { createWriteStream } from "fs";
 import fs from "fs/promises";
 import { pipeline } from "stream/promises";
 import { store as configStore } from "../../handlers/configHandler.js";
-import { scanFile } from "../../handlers/directoryHandler.js";
+import { scanFile } from "../bookScan/libraryScan.js";
 import { isPathUnder } from "../../utils/libraryPath.js";
 
 /**

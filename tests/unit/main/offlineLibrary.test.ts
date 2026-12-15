@@ -14,11 +14,13 @@ import os from "os";
 import path from "path";
 import {
   cleanupMissingBooks,
+  scanDirectory,
+} from "../../../src/main/services/bookScan/libraryScan.js";
+import {
   isPathAccessible,
   markBooksOfflineUnderPath,
   restoreBooksOnlineUnderPath,
-  scanDirectory,
-} from "../../../src/main/handlers/directoryHandler.js";
+} from "../../../src/main/services/bookScan/offline.js";
 
 // electron 모듈 모킹
 vi.mock("electron", () => ({

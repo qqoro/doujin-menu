@@ -9,7 +9,7 @@ import db from "../db/index.js";
 import { console } from "../main.js";
 import { broadcast } from "../utils/broadcast.js";
 import { isImageFile, sortImageFiles } from "../utils/imageFiles.js";
-import { extractCoverFromZip } from "./directoryHandler.js";
+import { extractCoverFromZip } from "../services/bookScan/zipBook.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);

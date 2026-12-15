@@ -49,10 +49,8 @@ vi.mock("../../../src/main/db/index.js", () => ({
   },
 }));
 
-import {
-  isFolderUnchanged,
-  scanDirectory,
-} from "../../../src/main/handlers/directoryHandler.js";
+import { scanDirectory } from "../../../src/main/services/bookScan/libraryScan.js";
+import { isFolderUnchanged } from "../../../src/main/services/bookScan/scanCache.js";
 import { formatInfoContent } from "../../../src/main/parsers/infoTxtFormat.js";
 
 const info = (title: string) =>

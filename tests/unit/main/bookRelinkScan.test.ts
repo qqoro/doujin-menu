@@ -54,10 +54,8 @@ vi.mock("../../../src/main/db/index.js", () => ({
   },
 }));
 
-import {
-  handleRescanBookMetadata,
-  scanDirectory,
-} from "../../../src/main/handlers/directoryHandler.js";
+import { handleRescanBookMetadata } from "../../../src/main/handlers/directoryHandler.js";
+import { scanDirectory } from "../../../src/main/services/bookScan/libraryScan.js";
 import { formatInfoContent } from "../../../src/main/parsers/infoTxtFormat.js";
 import type { BookInfoFields } from "../../../src/types/ipc.js";
 

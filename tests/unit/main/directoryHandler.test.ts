@@ -90,11 +90,9 @@ import { ZipArchive } from "archiver";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import {
-  cleanValue,
-  extractInfoTxtAndImageCountFromZip,
-  isZipUnchanged,
-} from "../../../src/main/handlers/directoryHandler";
+import { cleanValue } from "../../../src/main/services/bookScan/bookWriter";
+import { isZipUnchanged } from "../../../src/main/services/bookScan/scanCache";
+import { extractInfoTxtAndImageCountFromZip } from "../../../src/main/services/bookScan/zipBook";
 
 describe("directoryHandler", () => {
   describe("cleanValue", () => {

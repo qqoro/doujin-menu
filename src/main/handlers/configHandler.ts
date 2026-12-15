@@ -7,8 +7,7 @@ import path from "path";
 import db, { closeDbConnection } from "../db/index.js";
 import { broadcast } from "../utils/broadcast.js";
 import { isPathUnder, whereUnderPath } from "../utils/libraryPath.js";
-import { scanDirectory } from "./directoryHandler.js";
-import { handleGenerateThumbnail } from "./thumbnailHandler.js";
+import { scanDirectory } from "../services/bookScan/libraryScan.js";
 
 // 라이브러리 뷰 설정 타입
 export interface LibraryViewSettings {
@@ -266,11 +265,6 @@ export const handleRescanAllMetadata = async () => {
     for (const folderPath of libraryFolders) {
       // 사용자 명시적 전체 재스캔 → 캐시 무시 (force)
       await scanDirectory(folderPath, { force: true });
-      const books = await db("Book")
-        .select("id")
-        .where(whereUnderPath("path", folderPath))
-        .and.where("cover_path", null);
-      await Promise.all(books.map((book) => handleGenerateThumbnail(book.id)));
     }
     broadcast("books-updated");
     return { success: true };

@@ -59,7 +59,7 @@ vi.mock("../../../src/main/db/index.js", () => ({
 import {
   scanDirectory,
   scanFile,
-} from "../../../src/main/handlers/directoryHandler.js";
+} from "../../../src/main/services/bookScan/libraryScan.js";
 
 let db: Knex;
 let tempRoot: string;

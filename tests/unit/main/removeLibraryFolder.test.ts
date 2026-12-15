@@ -38,7 +38,7 @@ vi.mock("fs/promises", () => ({
   rm: vi.fn(),
 }));
 
-vi.mock("../../../src/main/handlers/directoryHandler.js", () => ({
+vi.mock("../../../src/main/services/bookScan/libraryScan.js", () => ({
   scanDirectory: vi.fn(),
 }));
 

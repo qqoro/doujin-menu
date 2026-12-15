@@ -60,7 +60,7 @@ vi.mock("../../../src/main/utils/broadcast.js", () => ({
   broadcast: vi.fn(),
 }));
 
-vi.mock("../../../src/main/handlers/directoryHandler.js", () => ({
+vi.mock("../../../src/main/services/bookScan/zipBook.js", () => ({
   extractCoverFromZip,
 }));
 

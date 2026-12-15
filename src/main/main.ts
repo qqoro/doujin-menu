@@ -10,8 +10,6 @@ import log from "electron-log";
 import windowStateKeeper from "electron-window-state";
 import { rmSync } from "fs";
 import fs from "fs/promises";
-import os from "os";
-import PQueue from "p-queue";
 import path from "path"; // path 모듈 전체 임포트
 import db, { closeDbConnection } from "./db/index.js"; // db 모듈 추가
 import "./handlers/bookHandler.js";
@@ -21,10 +19,8 @@ import {
   store as configStore,
   registerConfigHandlers,
 } from "./handlers/configHandler.js";
-import {
-  registerDirectoryHandlers,
-  scanDirectory,
-} from "./handlers/directoryHandler.js";
+import { registerDirectoryHandlers } from "./handlers/directoryHandler.js";
+import { scanDirectory } from "./services/bookScan/libraryScan.js";
 import { registerDownloaderHandlers } from "./handlers/downloaderHandler.js";
 import {
   initializeDownloadQueue,
@@ -43,10 +39,7 @@ import {
 import { registerBrowseHandlers } from "./handlers/browseHandler.js";
 import { registerStatisticsHandlers } from "./handlers/statisticsHandler.js";
 import { registerDuplicatesHandlers } from "./handlers/duplicatesHandler.js";
-import {
-  handleGenerateThumbnail,
-  registerThumbnailHandlers,
-} from "./handlers/thumbnailHandler.js";
+import { registerThumbnailHandlers } from "./handlers/thumbnailHandler.js";
 import { registerWindowHandlers } from "./handlers/windowHandler.js";
 import {
   registerSubscriptionHandlers,
@@ -67,7 +60,6 @@ import {
   registerMobileWebHandlers,
   stopMobileWeb,
 } from "./web/mobileWebController.js";
-import { whereUnderPath } from "./utils/libraryPath.js";
 
 log.initialize();
 export const console = log;
@@ -452,19 +444,6 @@ app.whenReady().then(async () => {
         for (const folderPath of libraryFolders) {
           console.log(`[Main] Auto-scanning library folder: ${folderPath}`);
           await scanDirectory(folderPath);
-
-          const books = await db("Book")
-            .select("id")
-            .where(whereUnderPath("path", folderPath))
-            .and.where("cover_path", null);
-
-          // 썸네일 앞단(ZIP 열기·커버 추출)에는 워커 풀 같은 제한이 없다.
-          const thumbnailQueue = new PQueue({
-            concurrency: os.cpus().length,
-          });
-          await thumbnailQueue.addAll(
-            books.map((book) => () => handleGenerateThumbnail(book.id)),
-          );
         }
 
         // 스캔 완료 후 UI에 알림
