@@ -21,6 +21,12 @@ import {
   sidecarPathFor,
 } from "../services/bookInfo/infoFile.js";
 import {
+  BOOK_RELATION_TABLES,
+  cleanValue,
+  writeScannedBook,
+  type ScannedBook,
+} from "../services/bookScan/bookWriter.js";
+import {
   pairRelocatedBooks,
   type RelinkPair,
 } from "../services/bookRelink/pairing.js";
@@ -58,12 +64,7 @@ function broadcastScanProgress(progress: LibraryScanProgress) {
   broadcast("library-scan-progress", progress);
 }
 
-export function cleanValue(value: string | null | undefined): string | null {
-  if (value === "N/A" || value === undefined || value === null) {
-    return null;
-  }
-  return value;
-}
+export { cleanValue };
 
 export interface ScanCacheEntry {
   file_mtime: number | null;
@@ -437,7 +438,7 @@ async function processBookItem(
 
 // 청크 단위로 책을 처리하여 DB에 저장하는 헬퍼 함수
 async function processBatchInTransaction(
-  batch: { bookData: Book; infoMetadata: ParsedMetadata }[],
+  batch: ScannedBook[],
   trx: Knex.Transaction,
 ): Promise<{
   added: number;
@@ -455,143 +456,19 @@ async function processBatchInTransaction(
     .select("id", "path", "cover_path")
     .whereIn("path", batchPaths);
 
-  for (const processedBook of batch) {
-    const { bookData, infoMetadata } = processedBook;
-    const existingBook = existingBooksInBatch.find(
-      (b) => b.path === bookData.path,
+  for (const scanned of batch) {
+    const written = await writeScannedBook(
+      trx,
+      scanned,
+      existingBooksInBatch.find((b) => b.path === scanned.bookData.path),
     );
-
-    let bookId: number;
-    if (existingBook) {
-      bookId = existingBook.id;
-      await trx("Book")
-        .where("id", bookId)
-        .update({
-          title: cleanValue(bookData.title),
-          page_count: bookData.page_count,
-          hitomi_id: cleanValue(bookData.hitomi_id),
-          type: cleanValue(bookData.type),
-          language_name_english: cleanValue(bookData.language_name_english),
-          language_name_local: cleanValue(bookData.language_name_local),
-          file_mtime: bookData.file_mtime ?? null,
-          file_size: bookData.file_size ?? null,
-          info_mtime: bookData.info_mtime ?? null,
-        });
-      updatedCount++;
-
-      // 업데이트를 위해 기존 연결 제거
-      await trx("BookArtist").where("book_id", bookId).del();
-      await trx("BookTag").where("book_id", bookId).del();
-      await trx("BookSeries").where("book_id", bookId).del();
-      await trx("BookGroup").where("book_id", bookId).del();
-      await trx("BookCharacter").where("book_id", bookId).del();
-    } else {
-      const bookToInsert = {
-        title: cleanValue(bookData.title),
-        path: bookData.path,
-        page_count: bookData.page_count || 0,
-        added_at: bookData.added_at,
-        hitomi_id: cleanValue(bookData.hitomi_id),
-        type: cleanValue(bookData.type),
-        language_name_english: cleanValue(bookData.language_name_english),
-        language_name_local: cleanValue(bookData.language_name_local),
-        file_mtime: bookData.file_mtime ?? null,
-        file_size: bookData.file_size ?? null,
-        info_mtime: bookData.info_mtime ?? null,
-      };
-      const result = await trx("Book").insert(bookToInsert);
-      bookId = result[0];
+    if (written.created) {
       addedCount++;
-      newBookIds.push(bookId);
-    }
-
-    // 아티스트 처리
-    const artistsToProcess =
-      infoMetadata.artists?.map((a) => cleanValue(a.name)).filter(Boolean) ||
-      [];
-    for (const artistName of artistsToProcess) {
-      let artist = await trx("Artist").where("name", artistName).first();
-      if (!artist) {
-        const [newArtistId] = await trx("Artist").insert({ name: artistName });
-        artist = { id: newArtistId, name: artistName };
-      }
-      await trx("BookArtist").insert({ book_id: bookId, artist_id: artist.id });
-    }
-
-    // 그룹 처리
-    const groupsToProcess =
-      infoMetadata.groups?.map((g) => cleanValue(g.name)).filter(Boolean) || [];
-    for (const groupName of groupsToProcess) {
-      let group = await trx("Group").where("name", groupName).first();
-      if (!group) {
-        const [newGroupId] = await trx("Group").insert({ name: groupName });
-        group = { id: newGroupId, name: groupName };
-      }
-      await trx("BookGroup").insert({ book_id: bookId, group_id: group.id });
-    }
-
-    // 캐릭터 처리
-    const charactersToProcess =
-      infoMetadata.characters?.map((c) => cleanValue(c.name)).filter(Boolean) ||
-      [];
-    for (const characterName of charactersToProcess) {
-      let character = await trx("Character")
-        .where("name", characterName)
-        .first();
-      if (!character) {
-        const [newCharacterId] = await trx("Character").insert({
-          name: characterName,
-        });
-        character = { id: newCharacterId, name: characterName };
-      }
-      await trx("BookCharacter").insert({
-        book_id: bookId,
-        character_id: character.id,
-      });
-    }
-
-    // 태그 처리
-    const tagsToProcess =
-      infoMetadata.tags?.map((t) => cleanValue(t.name)).filter(Boolean) || [];
-    for (const tagName of tagsToProcess) {
-      let tag = await trx("Tag").where("name", tagName).first();
-      if (!tag) {
-        const [newTagId] = await trx("Tag").insert({ name: tagName });
-        tag = { id: newTagId, name: tagName };
-      }
-      await trx("BookTag").insert({ book_id: bookId, tag_id: tag.id });
-    }
-
-    // 시리즈 처리
-    if (infoMetadata.series && infoMetadata.series.length > 0) {
-      const seriesName = infoMetadata.series[0].name;
-      let series = await trx("Series").where("name", seriesName).first();
-      if (!series) {
-        const [newSeriesId] = await trx("Series").insert({ name: seriesName });
-        series = { id: newSeriesId, name: seriesName };
-      }
-      await trx("BookSeries").insert({ book_id: bookId, series_id: series.id });
-    }
-
-    // 썸네일 생성 필요 여부 결정
-    const currentBookInDb = existingBooksInBatch.find((b) => b.id === bookId);
-    let shouldGenerateThumbnail = false;
-    if (!currentBookInDb?.cover_path) {
-      shouldGenerateThumbnail = true;
+      newBookIds.push(written.bookId);
     } else {
-      try {
-        await fs.access(currentBookInDb.cover_path);
-      } catch {
-        shouldGenerateThumbnail = true;
-        console.warn(
-          `[Main] 기존 썸네일 파일을 찾을 수 없어 재생성합니다: Book ID ${bookId}`,
-        );
-      }
+      updatedCount++;
     }
-
-    if (shouldGenerateThumbnail) {
-      thumbnailNeeded.push(bookId);
-    }
+    if (written.needsThumbnail) thumbnailNeeded.push(written.bookId);
   }
 
   return {
@@ -645,14 +522,6 @@ export async function restoreBooksOnlineUnderPath(
   if (count > 0) broadcastBooksUpdated();
   return count;
 }
-
-const BOOK_RELATION_TABLES = [
-  "BookArtist",
-  "BookTag",
-  "BookSeries",
-  "BookGroup",
-  "BookCharacter",
-] as const;
 
 /**
  * 이름이 바뀐 책을 옛 행에 다시 연결한다.
@@ -1195,157 +1064,17 @@ export async function scanFile(filePath: string) {
     });
 
     if (processedBook) {
-      const { bookData, infoMetadata } = processedBook;
-      let bookId: number | undefined;
-      let shouldGenerateThumbnail = false;
-
-      await db.transaction(async (trx) => {
-        const existingBook = await trx("Book")
-          .where("path", bookData.path)
-          .first();
-
-        if (existingBook) {
-          bookId = existingBook.id;
-          await trx("Book")
-            .where("id", bookId)
-            .update({
-              title: cleanValue(bookData.title),
-              page_count: bookData.page_count,
-              hitomi_id: cleanValue(bookData.hitomi_id),
-              type: cleanValue(bookData.type),
-              language_name_english: cleanValue(bookData.language_name_english),
-              language_name_local: cleanValue(bookData.language_name_local),
-              file_mtime: bookData.file_mtime ?? null,
-              file_size: bookData.file_size ?? null,
-              info_mtime: bookData.info_mtime ?? null,
-            });
-
-          // 업데이트를 위해 기존 연결 제거
-          await trx("BookArtist").where("book_id", bookId).del();
-          await trx("BookTag").where("book_id", bookId).del();
-          await trx("BookSeries").where("book_id", bookId).del();
-          await trx("BookGroup").where("book_id", bookId).del();
-          await trx("BookCharacter").where("book_id", bookId).del();
-        } else {
-          const bookToInsert = {
-            title: cleanValue(bookData.title),
-            path: bookData.path,
-            page_count: bookData.page_count || 0,
-            added_at: bookData.added_at,
-            hitomi_id: cleanValue(bookData.hitomi_id),
-            type: cleanValue(bookData.type),
-            language_name_english: cleanValue(bookData.language_name_english),
-            language_name_local: cleanValue(bookData.language_name_local),
-            file_mtime: bookData.file_mtime ?? null,
-            file_size: bookData.file_size ?? null,
-            info_mtime: bookData.info_mtime ?? null,
-          };
-          const result = await trx("Book").insert(bookToInsert);
-          bookId = result[0];
-        }
-
-        // 아티스트, 그룹, 캐릭터, 태그, 시리즈 처리
-        const artistsToProcess =
-          infoMetadata.artists
-            ?.map((a) => cleanValue(a.name))
-            .filter(Boolean) || [];
-        for (const artistName of artistsToProcess) {
-          let artist = await trx("Artist").where("name", artistName).first();
-          if (!artist) {
-            const [newArtistId] = await trx("Artist").insert({
-              name: artistName,
-            });
-            artist = { id: newArtistId, name: artistName };
-          }
-          await trx("BookArtist").insert({
-            book_id: bookId,
-            artist_id: artist.id,
-          });
-        }
-
-        const groupsToProcess =
-          infoMetadata.groups?.map((g) => cleanValue(g.name)).filter(Boolean) ||
-          [];
-        for (const groupName of groupsToProcess) {
-          let group = await trx("Group").where("name", groupName).first();
-          if (!group) {
-            const [newGroupId] = await trx("Group").insert({
-              name: groupName,
-            });
-            group = { id: newGroupId, name: groupName };
-          }
-          await trx("BookGroup").insert({
-            book_id: bookId,
-            group_id: group.id,
-          });
-        }
-
-        const charactersToProcess =
-          infoMetadata.characters
-            ?.map((c) => cleanValue(c.name))
-            .filter(Boolean) || [];
-        for (const characterName of charactersToProcess) {
-          let character = await trx("Character")
-            .where("name", characterName)
-            .first();
-          if (!character) {
-            const [newCharacterId] = await trx("Character").insert({
-              name: characterName,
-            });
-            character = { id: newCharacterId, name: characterName };
-          }
-          await trx("BookCharacter").insert({
-            book_id: bookId,
-            character_id: character.id,
-          });
-        }
-
-        const tagsToProcess =
-          infoMetadata.tags?.map((t) => cleanValue(t.name)).filter(Boolean) ||
-          [];
-        for (const tagName of tagsToProcess) {
-          let tag = await trx("Tag").where("name", tagName).first();
-          if (!tag) {
-            const [newTagId] = await trx("Tag").insert({ name: tagName });
-            tag = { id: newTagId, name: tagName };
-          }
-          await trx("BookTag").insert({ book_id: bookId, tag_id: tag.id });
-        }
-
-        if (infoMetadata.series && infoMetadata.series.length > 0) {
-          const seriesName = infoMetadata.series[0].name;
-          let series = await trx("Series").where("name", seriesName).first();
-          if (!series) {
-            const [newSeriesId] = await trx("Series").insert({
-              name: seriesName,
-            });
-            series = { id: newSeriesId, name: seriesName };
-          }
-          await trx("BookSeries").insert({
-            book_id: bookId,
-            series_id: series.id,
-          });
-        }
-
-        // 썸네일 생성 필요 여부 결정
-        const currentBookInDb = await trx("Book").where("id", bookId).first();
-        if (!currentBookInDb?.cover_path) {
-          shouldGenerateThumbnail = true;
-        } else {
-          try {
-            await fs.access(currentBookInDb.cover_path);
-          } catch {
-            shouldGenerateThumbnail = true;
-            console.warn(
-              `[Main] 기존 썸네일 파일을 찾을 수 없어 재생성합니다: Book ID ${bookId}`,
-            );
-          }
-        }
-      }); // 배치 트랜잭션 종료
+      const written = await db.transaction(async (trx) =>
+        writeScannedBook(
+          trx,
+          processedBook,
+          await trx("Book").where("path", processedBook.bookData.path).first(),
+        ),
+      );
 
       // 단일 파일 스캔 후 썸네일 생성 및 DB 업데이트
-      if (shouldGenerateThumbnail && bookId) {
-        const result = await generateThumbnailForBook(bookId);
+      if (written.needsThumbnail) {
+        const result = await generateThumbnailForBook(written.bookId);
         if (result) {
           await db("Book")
             .where("id", result.bookId)
