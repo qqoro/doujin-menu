@@ -239,6 +239,23 @@ describe("seriesDetector/detectSeriesCandidates", () => {
     ).toBe(true);
   });
 
+  it("공저 책이 여러 후보에 중복으로 들어가지 않아야 합니다", async () => {
+    const coAuthored: Book[] = [
+      createMockBook(20, "공저 이야기 알파", ["작가 X", "작가 Y"]),
+      createMockBook(21, "공저 이야기 베타", ["작가 X", "작가 Y"]),
+    ];
+
+    const result = await detectSeriesCandidates(coAuthored, {
+      minConfidence: 0,
+    });
+
+    const bookIds = result.candidates.flatMap((c) =>
+      c.books.map((b) => b.book.id),
+    );
+    expect(bookIds.length).toBeGreaterThan(0);
+    expect(new Set(bookIds).size).toBe(bookIds.length);
+  });
+
   it("minBooks 옵션을 존중하여 최소 책 개수 미만이면 시리즈를 생성하지 않아야 합니다", async () => {
     const books: Book[] = [
       createMockBook(1, "작은 시리즈 1"),

@@ -1,3 +1,4 @@
+import { invalidateBookLists } from "@/lib/bookQueries";
 import * as api from "@/api";
 import {
   buildBookMenuItems,
@@ -140,7 +141,7 @@ export function useBookCard(
     () => props.book,
     async (bookId, value) => {
       await api.setBookRating(bookId, value);
-      await queryClient.invalidateQueries({ queryKey: ["books"] });
+      await invalidateBookLists(queryClient);
     },
   );
 
@@ -155,7 +156,7 @@ export function useBookCard(
     isRescanning.value = true;
     try {
       await api.rescanBookMetadata(props.book.id);
-      await queryClient.invalidateQueries({ queryKey: ["books"] });
+      await invalidateBookLists(queryClient);
       thumbnailKey.value = Date.now();
       toast.success("메타데이터 재스캔 완료", {
         description: `${props.book.title}의 메타데이터가 갱신되었습니다.`,

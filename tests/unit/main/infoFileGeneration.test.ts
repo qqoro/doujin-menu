@@ -95,6 +95,14 @@ describe("info.txt 일괄 생성", () => {
     );
   });
 
+  it("잘못된 정규식은 화면이 읽는 error 필드로 사유를 돌려준다", async () => {
+    const result = await handleGenerateMissingInfoFiles(event, "(");
+
+    expect(result.success).toBe(false);
+    expect(result).toHaveProperty("error");
+    expect((result as { error: string }).error).toContain("잘못된 정규식");
+  });
+
   it("압축 안에 info.txt가 있으면 건너뛴다", async () => {
     const zipPath = path.join(lib, "작품 (124).zip");
     await createZip(zipPath, true);

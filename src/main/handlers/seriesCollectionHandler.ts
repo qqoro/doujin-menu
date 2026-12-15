@@ -737,7 +737,6 @@ export async function handleAutoDetectSeriesForBook(bookId: number) {
     const index = getPrefixIndex();
     if (index) {
       const lookup = index.addBook(convertBook(targetBook));
-      const prefix = lookup.prefix;
 
       if (lookup.seriesId !== null) {
         // 기존 시리즈에 추가
@@ -753,7 +752,6 @@ export async function handleAutoDetectSeriesForBook(bookId: number) {
           series_order_index: nextOrder,
         });
 
-        index.setSeriesForPrefix(prefix, lookup.seriesId);
         broadcast("series-collections-updated");
         return { success: true, matched: true, action: "added_to_existing" };
       }
@@ -797,7 +795,7 @@ export async function handleAutoDetectSeriesForBook(bookId: number) {
                 series_order_index: bookWithScore.orderIndex,
               });
             }
-            index.setSeriesForPrefix(prefix, seriesId);
+            index.setSeriesForBook(bookId, seriesId);
           });
           broadcast("series-collections-updated");
           return { success: true, matched: true, action: "new_series" };
@@ -1336,8 +1334,10 @@ export function registerSeriesCollectionHandlers() {
   ipcMain.handle("run-series-detection", (_event, options) =>
     handleRunSeriesDetection(options),
   );
-  ipcMain.handle("run-series-detection-for-book", (_event, bookId, options) =>
-    handleRunSeriesDetectionForBook(bookId, options),
+  ipcMain.handle(
+    "run-series-detection-for-book",
+    (_event, { bookId, options }) =>
+      handleRunSeriesDetectionForBook(bookId, options),
   );
   ipcMain.handle(
     "add-book-to-series",
@@ -1350,12 +1350,12 @@ export function registerSeriesCollectionHandlers() {
   ipcMain.handle("reorder-books-in-series", (_event, { seriesId, bookIds }) =>
     handleReorderBooksInSeries(seriesId, bookIds),
   );
-  ipcMain.handle("merge-series-collections", (_event, sourceId, targetId) =>
+  ipcMain.handle("merge-series-collections", (_event, { sourceId, targetId }) =>
     handleMergeSeriesCollections(sourceId, targetId),
   );
   ipcMain.handle(
     "split-series-collection",
-    (_event, sourceSeriesId, bookIds, newSeriesName) =>
+    (_event, { sourceSeriesId, bookIds, newSeriesName }) =>
       handleSplitSeriesCollection(sourceSeriesId, bookIds, newSeriesName),
   );
   ipcMain.handle("get-next-book-in-series", (_event, currentBookId) =>

@@ -96,7 +96,7 @@ export async function handleGenerateMissingInfoFiles(
   } catch (e) {
     return {
       success: false,
-      message: `잘못된 정규식입니다: ${(e as Error).message}`,
+      error: `잘못된 정규식입니다: ${(e as Error).message}`,
       data: { createdCount: 0, skippedCount: 0, errorCount: 0 },
     };
   }

@@ -70,6 +70,17 @@ describe("prefixIndex/PrefixIndex", () => {
     expect(result.seriesId).toBe(10);
   });
 
+  it("시리즈를 만든 뒤 들어온 다음 권은 그 시리즈를 돌려받는다", () => {
+    const index = new PrefixIndex();
+    index.addBook(createMockBook(1, "Foo 1"));
+    index.addBook(createMockBook(2, "Foo 2"));
+    index.setSeriesForBook(2, 777);
+
+    const result = index.addBook(createMockBook(3, "Foo 3"));
+
+    expect(result.seriesId).toBe(777);
+  });
+
   it("addBook이 새 책을 인덱스에 추가해야 합니다", () => {
     const index = new PrefixIndex();
     index.rebuild([createMockBook(1, "시리즈 1")], []);

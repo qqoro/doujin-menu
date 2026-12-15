@@ -42,6 +42,9 @@ vi.mock("../../../src/main/handlers/directoryHandler.js", () => ({
   scanDirectory: vi.fn(),
 }));
 
+const broadcast = vi.hoisted(() => vi.fn());
+vi.mock("../../../src/main/utils/broadcast.js", () => ({ broadcast }));
+
 vi.mock("../../../src/main/handlers/thumbnailHandler.js", () => ({
   handleGenerateThumbnail: vi.fn(),
 }));
@@ -90,6 +93,15 @@ describe("handleRemoveLibraryFolder", () => {
     expect(result).toEqual({ success: true, folders: ["D:\\Comics2"] });
     const paths = (await db("Book").select("path")).map((row) => row.path);
     expect(paths).toEqual(["D:\\Comics2\\b"]);
+  });
+
+  it("목록 화면이 다시 읽도록 갱신 신호를 보낸다", async () => {
+    broadcast.mockClear();
+    await seedBook(db, { path: "D:\\Comics\\a" });
+
+    await handleRemoveLibraryFolder("D:\\Comics");
+
+    expect(broadcast).toHaveBeenCalledWith("books-updated");
   });
 
   it("제거한 폴더의 마지막 스캔 기록만 지운다", async () => {

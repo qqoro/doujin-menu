@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invalidateAfterBookDelete } from "@/lib/bookQueries";
 import {
   backfillCoverHashes,
   deleteDuplicateBooks,
@@ -271,7 +272,7 @@ const performDelete = async (permanent: boolean) => {
     // 선택 초기화 및 캐시 무효화
     selectedIds.value = new Set();
     queryClient.invalidateQueries({ queryKey: ["duplicateGroups"] });
-    queryClient.invalidateQueries({ queryKey: ["books"] });
+    void invalidateAfterBookDelete(queryClient);
   } catch (error) {
     // IPC 자체 오류
     console.error("중복 책 삭제 실패:", error);

@@ -113,13 +113,6 @@ const load = async () => {
   }
 };
 
-// 자동완성이 Enter를 먼저 가로채 후보를 채운다. 타입만 채운 상태("artist:")면
-// 아직 검색어가 아니라서 이름을 더 받는다
-const handleEnter = () => {
-  if (newQuery.value.trim().endsWith(":")) return;
-  void handleAdd();
-};
-
 const handleAdd = async () => {
   if (!canAdd.value) return;
 
@@ -179,12 +172,6 @@ const startEditing = (subscription: Subscription) => {
 
 const cancelEditing = () => {
   editingId.value = null;
-};
-
-// 추가 칸과 같은 이유로 막는다
-const handleEditEnter = () => {
-  if (editingQuery.value.trim().endsWith(":")) return;
-  void commitEditing();
 };
 
 const commitEditing = async () => {
@@ -271,7 +258,7 @@ onMounted(load);
             class="flex-1"
             placeholder="예: artist:작가명 female:sole_female"
             :show-actions="false"
-            @keyup.enter="handleEnter"
+            @submit="handleAdd"
           />
           <Button
             size="sm"
@@ -321,7 +308,7 @@ onMounted(load);
                   v-model="editingQuery"
                   placeholder="검색어 (예: artist:작가명)"
                   :show-actions="false"
-                  @keyup.enter="handleEditEnter"
+                  @submit="commitEditing"
                   @keyup.esc="cancelEditing"
                 />
                 <Input

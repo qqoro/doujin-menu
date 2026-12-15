@@ -5,6 +5,7 @@ import { existsSync } from "fs";
 import fs from "fs/promises";
 import path from "path";
 import db, { closeDbConnection } from "../db/index.js";
+import { broadcast } from "../utils/broadcast.js";
 import { isPathUnder, whereUnderPath } from "../utils/libraryPath.js";
 import { scanDirectory } from "./directoryHandler.js";
 import { handleGenerateThumbnail } from "./thumbnailHandler.js";
@@ -271,6 +272,7 @@ export const handleRescanAllMetadata = async () => {
         .and.where("cover_path", null);
       await Promise.all(books.map((book) => handleGenerateThumbnail(book.id)));
     }
+    broadcast("books-updated");
     return { success: true };
   } catch (error) {
     console.error(`[ConfigHandler] Failed to rescan all metadata:`, error);
@@ -357,6 +359,7 @@ export const handleRemoveLibraryFolder = async (folderPath: string) => {
   try {
     await deleteBooksInFolder(folderPath); // 분리된 함수 호출
     store.set("libraryFolders", newFolders);
+    broadcast("books-updated");
     return { success: true, folders: newFolders };
   } catch (error) {
     console.error(

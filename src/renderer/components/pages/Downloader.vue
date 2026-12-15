@@ -1580,7 +1580,7 @@ useSearchPersistence(searchQuery, "downloader-search-query");
             id="search-input"
             v-model="searchQuery"
             placeholder="예: artist:작가명 female:sole_female -female:guro"
-            @keyup.enter="handleSearch"
+            @submit="handleSearch"
           />
         </div>
       </template>

@@ -180,7 +180,13 @@ export async function detectSeriesCandidates(
   const remainingBooks = books.filter((b) => !processedBookIds.has(b.id));
   const artistGroups = groupByArtistAndSimilarity(remainingBooks);
 
-  for (const group of artistGroups) {
+  for (const artistGroup of artistGroups) {
+    // 공저 책은 작가마다 한 번씩 그룹에 들어온다. 앞 후보가 가져간 책을 빼지
+    // 않으면 같은 책이 두 시리즈 후보에 들어간다
+    const group = {
+      ...artistGroup,
+      books: artistGroup.books.filter((b) => !processedBookIds.has(b.id)),
+    };
     if (group.books.length < opts.minBooks) continue;
 
     // 유사도 기반 그룹에 대해서도 제목 패턴 기반과 동일한 로직을 적용

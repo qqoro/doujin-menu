@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invalidateAfterBookDelete } from "@/lib/bookQueries";
 import {
   addBookHistory,
   isNewWindow as apiIsNewWindow,
@@ -355,7 +356,9 @@ const handleDeleteBook = async () => {
 
   try {
     const currentBookId = bookId.value;
-    const filterParams = parseRouteFilter();
+    // 다음·이전 책 이동과 같은 기준을 쓴다. 주소의 filter는 뷰어 안에서 바꾼
+    // 정렬을 모른다
+    const filterParams = store.filterParams ?? parseRouteFilter();
 
     // 삭제 후에는 현재 책이 DB에 없어 정렬 기준점을 찾을 수 없으므로,
     // 다음 책을 삭제 전에 먼저 조회한다
@@ -368,7 +371,7 @@ const handleDeleteBook = async () => {
     await deleteBook(currentBookId, { permanent: permanentDelete.value });
 
     // 라이브러리 목록 쿼리 무효화
-    queryClient.invalidateQueries({ queryKey: ["books"] });
+    void invalidateAfterBookDelete(queryClient);
 
     // 다음 책이 있으면 이동, 없으면 뒤로 가기
     if (result.success && result.nextBookId) {
@@ -418,6 +421,12 @@ const handleWheel = (e: WheelEvent) => {
   }
 };
 
+// 슬라이더를 마우스로 움직이면 손잡이에 포커스가 남는다. 그대로 두면 방향키를
+// 슬라이더와 뷰어 단축키가 둘 다 처리해 두 쪽씩 넘어가거나 제자리에 머문다
+const releaseSliderFocus = () => {
+  (document.activeElement as HTMLElement | null)?.blur();
+};
+
 const handleMouseUp = (e: MouseEvent) => {
   if (e.button === 1) {
     // 휠 클릭
@@ -429,7 +438,20 @@ const handleMouseUp = (e: MouseEvent) => {
   }
 };
 
+// 확대한 이미지를 좌우 넘김 영역 위에서 끌었다 놓으면 브라우저가 그 영역에
+// click을 보낸다. 끌었는지 기억해 두었다가 그 click은 넘김으로 치지 않는다
+let draggedSinceMouseDown = false;
+const DRAG_CLICK_THRESHOLD = 5;
+
+const turnPageFromZone = (side: "left" | "right") => {
+  if (draggedSinceMouseDown) return;
+  const forward = (side === "right") !== (readingMode.value === "rtl");
+  if (forward) store.nextPage();
+  else store.prevPage();
+};
+
 const handleMouseDown = (e: MouseEvent) => {
+  if (e.button === 0) draggedSinceMouseDown = false;
   // 이미지가 확대되어 있고, 왼쪽 클릭인 경우에만 드래그 시작
   if (e.button === 0 && zoomLevel.value > 100) {
     e.preventDefault();
@@ -446,6 +468,9 @@ const handleMouseMoveForDrag = (e: MouseEvent) => {
 
   const deltaX = e.clientX - dragStartX.value;
   const deltaY = e.clientY - dragStartY.value;
+  if (Math.abs(deltaX) + Math.abs(deltaY) > DRAG_CLICK_THRESHOLD) {
+    draggedSinceMouseDown = true;
+  }
 
   if (readingMode.value === "webtoon" && webtoonRef.value) {
     // 웹툰 모드: 스크롤 위치 조정
@@ -627,8 +652,11 @@ watch(
   webtoonRef,
   (newRef) => {
     store.webtoonScrollRef = newRef;
+    // 방향키 스크롤은 포커스가 있는 스크롤 영역에만 듣는다. 포커스가 body에
+    // 남아 있으면 한 번 클릭하기 전까지 키가 아무 일도 하지 않는다
+    newRef?.focus({ preventScroll: true });
   },
-  { immediate: true },
+  { immediate: true, flush: "post" },
 );
 
 onUnmounted(() => {
@@ -765,13 +793,14 @@ useKeybindings(
     "viewer:book-info": () => {
       isDetailOpen.value = !isDetailOpen.value;
     },
+    // false를 돌려줘야 기본 동작(스크롤)이 막히지 않는다
     "viewer:next-page": (e) => {
       // 웹툰 모드에서 ArrowDown/PageDown은 스크롤만 (페이지 이동 안함)
       if (
         store.readingMode === "webtoon" &&
         ["ArrowDown", "PageDown"].includes(e.key)
       )
-        return;
+        return false;
       store.nextPage();
     },
     "viewer:prev-page": (e) => {
@@ -780,7 +809,7 @@ useKeybindings(
         store.readingMode === "webtoon" &&
         ["ArrowUp", "PageUp"].includes(e.key)
       )
-        return;
+        return false;
       store.prevPage();
     },
   },
@@ -1047,7 +1076,7 @@ useKeybindings(
             : 'h-screen',
           navOverlayHoverClass,
         ]"
-        @click="readingMode === 'rtl' ? store.nextPage() : store.prevPage()"
+        @click="turnPageFromZone('left')"
       >
         <div
           v-if="!viewerHideNavigationOverlay"
@@ -1068,7 +1097,7 @@ useKeybindings(
             : 'h-screen',
           navOverlayHoverClass,
         ]"
-        @click="readingMode === 'rtl' ? store.prevPage() : store.nextPage()"
+        @click="turnPageFromZone('right')"
       >
         <div
           v-if="!viewerHideNavigationOverlay"
@@ -1160,7 +1189,8 @@ useKeybindings(
       <div
         v-if="readingMode === 'webtoon'"
         ref="webtoonRef"
-        class="flex h-full flex-col items-center overflow-auto"
+        tabindex="-1"
+        class="flex h-full flex-col items-center overflow-auto outline-none"
         :class="{
           'cursor-grab': zoomLevel > 100 && !isDragging,
           'cursor-grabbing': zoomLevel > 100 && isDragging,
@@ -1258,7 +1288,10 @@ useKeybindings(
                 <p class="flex items-center gap-1">이전 페이지 <kbd>←</kbd></p>
               </TooltipContent>
             </Tooltip>
-            <div class="flex flex-1 items-center gap-3">
+            <div
+              class="flex flex-1 items-center gap-3"
+              @pointerup="releaseSliderFocus"
+            >
               <Slider
                 :model-value="[currentPage]"
                 :min="1"

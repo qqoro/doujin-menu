@@ -68,15 +68,6 @@ const addTag = () => {
   emit("update:modelValue", [...props.modelValue, result.entry]);
 };
 
-/**
- * Enter는 자동완성이 먼저 가로채 첫 후보를 채웁니다. 그 후보가 타입만 채운
- * 상태("female:")면 아직 항목이 아니라서, 에러를 내는 대신 이름을 더 받습니다.
- */
-const handleEnter = () => {
-  if (input.value.trim().endsWith(":")) return;
-  addTag();
-};
-
 const removeTag = (entry: string) => {
   error.value = "";
   emit(
@@ -123,7 +114,7 @@ const removeTag = (entry: string) => {
           placeholder="예: female:guro 또는 yaoi"
           :show-actions="false"
           :suggestion-filter="suggestionFilter"
-          @keyup.enter="handleEnter"
+          @submit="addTag"
         />
         <Button size="sm" variant="secondary" class="h-8" @click="addTag">
           추가

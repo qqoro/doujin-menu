@@ -295,3 +295,31 @@ describe("handleClearCompletedDownloads", () => {
     expect(remaining.map((r) => r.gallery_id).sort()).toStrictEqual([501, 502]);
   });
 });
+
+// 큐 루프가 돌기 시작하므로 파일 맨 끝에 둔다
+describe("큐 처리 루프", () => {
+  it("끝나기 직전에 누른 일시정지는 완료를 paused로 바꾸지 않는다", async () => {
+    downloadGallery.mockImplementation(async () => {
+      const row = await db("DownloadQueue").where("gallery_id", 600).first();
+      // 마지막 장을 받는 중에 일시정지가 눌린 상황
+      await handlePauseDownload(row.id);
+      return { success: true };
+    });
+
+    await handleAddToDownloadQueue({
+      galleryId: 600,
+      galleryTitle: "막판 일시정지",
+      downloadPath: "C:\\down",
+    });
+
+    await vi.waitFor(
+      async () => {
+        const row = await db("DownloadQueue").where("gallery_id", 600).first();
+        expect(["completed", "paused"]).toContain(row.status);
+      },
+      { timeout: 4000 },
+    );
+    const row = await db("DownloadQueue").where("gallery_id", 600).first();
+    expect(row.status).toBe("completed");
+  });
+});

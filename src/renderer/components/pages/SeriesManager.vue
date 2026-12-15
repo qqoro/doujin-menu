@@ -306,7 +306,7 @@ const detectionMutation = useMutation({
         `자동 감지 완료: ${result.created_count}개 시리즈 생성 (${result.processed_books}권 처리)`,
       );
     }
-    queryClient.invalidateQueries({ queryKey: ["seriesCollections"] });
+    refetchCollections();
   },
   onError: (error) => {
     toast.error(`자동 감지 실패: ${error.message}`);
@@ -318,7 +318,7 @@ const deleteMutation = useMutation({
   mutationFn: deleteSeriesCollection,
   onSuccess: () => {
     toast.success("시리즈가 삭제되었습니다");
-    queryClient.invalidateQueries({ queryKey: ["seriesCollections"] });
+    refetchCollections();
   },
   onError: (error) => {
     toast.error(`삭제 실패: ${error.message}`);

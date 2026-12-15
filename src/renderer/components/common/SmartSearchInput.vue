@@ -38,7 +38,15 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["update:modelValue"]);
+const emit = defineEmits<{
+  "update:modelValue": [value: string];
+  /**
+   * Enter로 입력을 확정했다. 그 Enter가 타입만 채운 후보("artist:")를 고르는 데
+   * 쓰였으면 아직 검색어가 아니므로 보내지 않는다. `@keyup.enter`를 직접 걸면
+   * 후보를 채운 같은 키 입력으로 확정까지 돼 버린다.
+   */
+  submit: [];
+}>();
 
 const attrs = useAttrs();
 
@@ -421,16 +429,27 @@ const handleKeyDown = (event: KeyboardEvent) => {
       if (suggestions.value.length > 0) {
         // suggestions가 있을 때만 처리
         event.preventDefault();
-        if (activeSuggestionIndex.value === -1) {
-          // 포커스 이동 없이 Tab/Enter 누르면 첫 번째 아이템 자동 완성
-          applySuggestion(suggestions.value[0]);
-        } else {
-          // 포커스 이동 후 Tab/Enter 누르면 해당 아이템 자동 완성
-          applySuggestion(suggestions.value[activeSuggestionIndex.value]);
+        // 포커스 이동 없이 Tab/Enter를 누르면 첫 번째 아이템을 자동 완성
+        const chosen =
+          suggestions.value[Math.max(activeSuggestionIndex.value, 0)];
+        applySuggestion(chosen);
+        if (event.key === "Enter") {
+          enterFilledTypeOnly = chosen.endsWith(":");
         }
       }
     }
   }
+};
+
+// keydown에서 후보를 채운 Enter의 keyup이 곧바로 이어진다
+let enterFilledTypeOnly = false;
+
+const handleEnterUp = () => {
+  if (enterFilledTypeOnly) {
+    enterFilledTypeOnly = false;
+    return;
+  }
+  emit("submit");
 };
 
 const focus = () => {
@@ -458,8 +477,9 @@ defineExpose({ focus });
                 : 'pr-12'
               : '',
           ]"
-          @update:model-value="emit('update:modelValue', $event)"
+          @update:model-value="emit('update:modelValue', String($event))"
           @keydown="handleKeyDown"
+          @keyup.enter="handleEnterUp"
           @focus="isFocused = true"
           @blur="isFocused = false"
         />

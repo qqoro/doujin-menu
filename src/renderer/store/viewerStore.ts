@@ -48,6 +48,7 @@ export const useViewerStore = defineStore("viewer", () => {
   // 웹툰 태그 자동 전환 관련 상태
   const originalReadingMode = ref<"ltr" | "rtl" | "webtoon" | null>(null);
   const wasAutoSwitched = ref(false);
+  let doublePageBeforeAutoSwitch = false;
 
   // Zoom state
   const zoomLevel = ref(100); // 10 ~ 500
@@ -205,7 +206,14 @@ export const useViewerStore = defineStore("viewer", () => {
         : `자동 넘김이 시작되었습니다. (${autoPlayInterval.value}초 간격)`;
     showToastMessage(message);
   }
+  /**
+   * 책을 바꾸는 동안은 bookId만 새 책이고 currentPage는 아직 이전 책 값이다.
+   * 그 사이에 저장하면 새 책에 이전 책의 페이지가 적히므로 복원이 끝날 때까지 막는다
+   */
+  let pageRestored = true;
+
   async function updateCurrentPageInDb() {
+    if (!pageRestored) return;
     if (bookId.value && currentPage.value) {
       await ipcRenderer.invoke("update-book-current-page", {
         bookId: bookId.value,
@@ -313,7 +321,13 @@ export const useViewerStore = defineStore("viewer", () => {
     }
 
     currentPage.value = Math.max(1, targetPage);
-    router.replace({ query: { page: currentPage.value.toString() } });
+    // 쿼리를 통째로 바꾸면 filter가 사라져 새로고침 뒤 목록 기준을 잃는다
+    router.replace({
+      query: {
+        ...router.currentRoute.value.query,
+        page: currentPage.value.toString(),
+      },
+    });
 
     if (readingMode.value === "webtoon" && images.value) {
       const imageEl = images.value.find(
@@ -346,6 +360,8 @@ export const useViewerStore = defineStore("viewer", () => {
     } else if (isAutoNextBook.value && bookId.value !== null) {
       loadNextBook();
     } else {
+      // 더 넘길 곳이 없는데 타이머를 두면 간격마다 같은 토스트만 반복된다
+      if (isAutoPlay.value) _stopAutoPlayCore();
       showToastMessage("마지막 페이지입니다.");
     }
   }
@@ -611,8 +627,12 @@ export const useViewerStore = defineStore("viewer", () => {
         key: "viewerReadingMode",
         value: originalReadingMode.value,
       });
+      if (doublePageBeforeAutoSwitch) {
+        viewerDoublePageView.value = true;
+      }
       wasAutoSwitched.value = false;
       originalReadingMode.value = null;
+      doublePageBeforeAutoSwitch = false;
     }
   }
 
@@ -670,7 +690,8 @@ export const useViewerStore = defineStore("viewer", () => {
     originalReadingMode.value = readingMode.value;
     wasAutoSwitched.value = true;
     readingMode.value = "webtoon";
-    // 웹툰 모드에서는 더블 페이지 비활성화
+    // 웹툰 모드에서는 더블 페이지 비활성화. 원래 모드로 돌아갈 때 같이 되돌린다
+    doublePageBeforeAutoSwitch = viewerDoublePageView.value;
     if (viewerDoublePageView.value) {
       viewerDoublePageView.value = false;
     }
@@ -767,6 +788,7 @@ export const useViewerStore = defineStore("viewer", () => {
     loading.value = true;
     error.value = null;
     bookId.value = _bookId;
+    pageRestored = false;
     gallery.value = null;
     galleryId.value = null;
     pageSizes.value = [];
@@ -774,14 +796,20 @@ export const useViewerStore = defineStore("viewer", () => {
       filterParams.value = _filterParams;
     }
 
+    // 응답을 기다리는 사이 다른 책을 열었으면 그 응답은 버린다
+    const isStale = () => bookId.value !== _bookId;
+
     try {
       const pathResult = await ipcRenderer.invoke(
         "get-book-page-paths",
         _bookId,
       );
+      if (isStale()) return;
       if (pathResult.success && pathResult.data) {
         pagePaths.value = pathResult.data.map((p) => toMediaUrl(p));
         totalPages.value = pagePaths.value.length;
+        // 웹툰 스크롤 영역은 책이 바뀌어도 그대로라 이전 책의 위치가 남는다
+        if (webtoonScrollRef.value) webtoonScrollRef.value.scrollTop = 0;
         bookTitle.value = pathResult.title || null;
         is_favorite.value = !!pathResult.is_favorite; // 즐겨찾기 상태 업데이트
       } else {
@@ -790,35 +818,37 @@ export const useViewerStore = defineStore("viewer", () => {
 
       // 웹툰 태그가 있는지 확인하고 자동 전환
       const bookData = await getBook(_bookId);
+      if (isStale()) return;
       if (bookData) {
         switchToWebtoonIfTagged((bookData.tags || []).map((tag) => tag.name));
       }
 
+      let savedPage = 1;
       if (viewerRestoreLastSession.value) {
         const pageResult = await ipcRenderer.invoke(
           "get-book-current-page",
           _bookId,
         );
-        if (
-          pageResult.success &&
-          pageResult.currentPage &&
-          pageResult.currentPage > 1
-        ) {
-          goToPage(pageResult.currentPage);
-        } else {
-          currentPage.value = 1;
+        if (isStale()) return;
+        if (pageResult.success && pageResult.currentPage) {
+          savedPage = pageResult.currentPage;
         }
-      } else {
-        currentPage.value = 1;
       }
+      // 저장된 값이 쪽수를 넘으면 goToPage가 무시해 이전 책 페이지가 남는다
+      currentPage.value = 1;
+      if (savedPage > 1) {
+        goToPage(Math.min(savedPage, totalPages.value));
+      }
+      pageRestored = true;
       // 책 로드 후 현재 페이지를 DB에 업데이트하여 마지막 읽은 날짜를 갱신
       await updateCurrentPageInDb();
     } catch (e) {
+      if (isStale()) return;
       error.value = (e as Error).message || "Failed to load book.";
       console.error(error.value);
       showToastMessage(`책을 불러오는 데 실패했습니다: ${error.value!}`, 5000);
     } finally {
-      loading.value = false;
+      if (!isStale()) loading.value = false;
       if (wasAutoPlaying) {
         _startAutoPlayCore(); // 이전에 자동 넘김 중이었다면 다시 시작 (토스트 메시지 없이)
       }
@@ -876,6 +906,7 @@ export const useViewerStore = defineStore("viewer", () => {
 
   return {
     bookId,
+    filterParams,
     gallery,
     galleryId,
     pageRatio,

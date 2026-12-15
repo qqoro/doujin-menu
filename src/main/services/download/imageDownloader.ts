@@ -105,7 +105,10 @@ export const downloadImages = async ({
         status = response.status;
         if (response.ok) {
           const buffer = Buffer.from(await response.arrayBuffer());
-          await fs.writeFile(filePath, buffer);
+          // 쓰다 끊긴 파일이 제 이름으로 남으면 이어받기가 완료로 보고 건너뛴다
+          const partPath = `${filePath}.part`;
+          await fs.writeFile(partPath, buffer);
+          await fs.rename(partPath, filePath);
           saved = true;
           fruitlessRefreshes = 0;
           break;

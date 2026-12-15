@@ -987,6 +987,44 @@ describe("handleGetBooks - 통합 테스트", () => {
       expect(ids).toHaveLength(1);
     });
 
+    it("-type:doujinshi → 타입이 없는 책은 남는다", async () => {
+      await seedBook(db, { path: "/a", type: "doujinshi" });
+      const untyped = await seedBook(db, { path: "/b", type: null });
+
+      const ids = await getResultIds({ searchQuery: "-type:doujinshi" });
+      expect(ids).toEqual([untyped.id]);
+    });
+
+    it("-language:korean → 영어 이름이 비어 있어도 다른 언어 책은 남는다", async () => {
+      await seedBook(db, { path: "/a", language_name_local: "korean" });
+      const japanese = await seedBook(db, {
+        path: "/b",
+        language_name_local: "japanese",
+      });
+      const unknown = await seedBook(db, { path: "/c" });
+
+      const ids = await getResultIds({ searchQuery: "-language:korean" });
+      expect(ids).toEqual([japanese.id, unknown.id].sort());
+    });
+
+    it("language: 조건이 앞의 다른 조건을 무시하지 않는다", async () => {
+      const long = await seedBook(db, {
+        path: "/a",
+        language_name_local: "korean",
+        page_count: 200,
+      });
+      await seedBook(db, {
+        path: "/b",
+        language_name_local: "korean",
+        page_count: 10,
+      });
+
+      const ids = await getResultIds({
+        searchQuery: "page:>=100 language:korean",
+      });
+      expect(ids).toEqual([long.id]);
+    });
+
     it("긍정 + 제외 조합: artist:abc -tag:nurse", async () => {
       const artist1 = await seedArtist(db, "abc");
       const tag1 = await seedTag(db, "nurse");

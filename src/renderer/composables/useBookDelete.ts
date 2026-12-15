@@ -1,3 +1,4 @@
+import { invalidateAfterBookDelete } from "@/lib/bookQueries";
 import * as api from "@/api";
 import { usePermanentDelete } from "@/composables/usePermanentDelete";
 import { useQueryClient } from "@tanstack/vue-query";
@@ -39,7 +40,7 @@ export function useBookDelete() {
       toast.success("책 삭제 완료", {
         description: `${book.title}이(가) 삭제되었습니다.`,
       });
-      queryClient.invalidateQueries({ queryKey: ["books"] });
+      void invalidateAfterBookDelete(queryClient);
     } catch (error) {
       console.error("책 삭제 실패:", error);
       toast.error("책 삭제 실패", {

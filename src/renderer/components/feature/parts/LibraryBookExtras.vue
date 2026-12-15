@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invalidateBookLists } from "@/lib/bookQueries";
 import * as api from "@/api";
 import { useOptimisticRating } from "@/composables/useOptimisticRating";
 import { parseDbDate } from "@/lib/formatDate";
@@ -18,7 +19,7 @@ const { rating, setRating } = useOptimisticRating(
   () => props.book,
   async (bookId, value) => {
     await api.setBookRating(bookId, value);
-    await queryClient.invalidateQueries({ queryKey: ["books"] });
+    await invalidateBookLists(queryClient);
   },
 );
 
@@ -36,7 +37,7 @@ const toggleFavorite = async () => {
   isFavorite.value = next;
   try {
     await api.toggleBookFavorite(props.book.id, next);
-    await queryClient.invalidateQueries({ queryKey: ["books"] });
+    await invalidateBookLists(queryClient);
   } catch (error) {
     isFavorite.value = !next;
     toast.error(`즐겨찾기 ${next ? "추가" : "해제"}에 실패했습니다.`, {

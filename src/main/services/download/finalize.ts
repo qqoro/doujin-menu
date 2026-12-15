@@ -1,6 +1,7 @@
 import { ZipArchive } from "archiver";
 import { createWriteStream } from "fs";
 import fs from "fs/promises";
+import { pipeline } from "stream/promises";
 import { store as configStore } from "../../handlers/configHandler.js";
 import { scanFile } from "../../handlers/directoryHandler.js";
 import { isPathUnder } from "../../utils/libraryPath.js";
@@ -20,18 +21,15 @@ export const finalizeDownload = async (downloadDir: string): Promise<void> => {
       zlib: { level: 0 }, // 압축률 0 (무압축, 속도 우선)
     });
 
-    archive.on("error", (err) => {
-      throw err;
-    });
-
-    archive.pipe(output);
     archive.directory(downloadDir, false);
-    await archive.finalize();
-
-    await new Promise<void>((resolve, reject) => {
-      output.on("close", () => resolve());
-      output.on("error", (err) => reject(err));
-    });
+    try {
+      // 읽기·쓰기 어느 쪽 실패든 pipeline이 reject로 돌려준다. 리스너 안에서
+      // 던지면 잡을 곳이 없어 큐 루프가 그대로 멈춘다
+      await Promise.all([pipeline(archive, output), archive.finalize()]);
+    } catch (error) {
+      await fs.rm(archiveFilePath, { force: true }).catch(() => {});
+      throw error;
+    }
 
     await fs.rm(downloadDir, { recursive: true, force: true });
   }

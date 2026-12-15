@@ -442,11 +442,13 @@ async function processDownloadQueue() {
           shouldCancel: () => shouldCancelCurrentDownload, // 취소 확인 함수
         });
 
-        // 일시정지 처리
-        if (shouldCancelCurrentDownload || result.paused) {
-          await updateQueueItemStatus(nextItem.id, "paused");
-        } else if (result.success) {
+        // 성공을 먼저 본다. 마지막 장이나 압축 중에 누른 일시정지는 다운로드를
+        // 멈추지 못하므로, 플래그만 보고 paused로 적으면 끝난 책이 미완료로 남아
+        // 큐에서 뺄 때 파일까지 지워진다
+        if (result.success) {
           await updateQueueItemStatus(nextItem.id, "completed");
+        } else if (shouldCancelCurrentDownload || result.paused) {
+          await updateQueueItemStatus(nextItem.id, "paused");
         } else {
           await updateQueueItemStatus(nextItem.id, "failed", {
             errorMessage: result.error || "다운로드 실패",

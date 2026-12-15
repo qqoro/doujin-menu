@@ -14,6 +14,7 @@ import { broadcast } from "../utils/broadcast.js";
 import type { LibraryScanProgress } from "../../types/ipc.js";
 import { whereUnderPath } from "../utils/libraryPath.js";
 import { readZipPage } from "../utils/zipPages.js";
+import { isImageFile } from "../utils/imageFiles.js";
 import {
   fileMtimeOrNull,
   innerInfoPathFor,
@@ -110,11 +111,9 @@ export function isFolderUnchanged(
   );
 }
 
-const IMAGE_FILE_PATTERN = /\.(jpg|jpeg|png|webp)$/i;
-
 async function countFolderImages(folderPath: string): Promise<number> {
   const entries = await fs.readdir(folderPath);
-  return entries.filter((f) => IMAGE_FILE_PATTERN.test(f)).length;
+  return entries.filter(isImageFile).length;
 }
 
 // 폴더 책이 실제로 읽는 info 파일의 시각. 읽는 우선순위(안 > 옆)와 같아야 한다
@@ -1402,6 +1401,8 @@ export const handleRescanLibraryFolder = async (folderPath: string) => {
     console.log(
       `[Main] ${folderPath}에 대한 재스캔 완료: 추가 ${added}, 업데이트 ${updated}, 삭제 ${deleted}`,
     );
+    // 목록 화면은 이 신호로만 다시 읽는다. 표지까지 만든 뒤에 보낸다
+    broadcastBooksUpdated();
     return { success: true, added, updated, deleted, offline: false };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

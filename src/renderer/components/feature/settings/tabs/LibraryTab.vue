@@ -196,7 +196,9 @@ const generateMissingInfoFiles = async () => {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     toast.error(`오류가 발생했습니다: ${message}`);
-    isGeneratingInfoFiles.value = false; // 에러 발생 시 명시적으로 상태 종료
+  } finally {
+    // 메인이 진행 이벤트 없이 바로 응답하는 경우(잘못된 정규식, 폴더 없음)에도 풀려야 한다
+    isGeneratingInfoFiles.value = false;
   }
 };
 </script>

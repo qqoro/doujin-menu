@@ -4,6 +4,7 @@ import { join } from "path";
 import db from "../db/index.js";
 import { console } from "../main.js";
 import { summarizeRatings } from "../services/ratingStats.js";
+import { countByReadStatus } from "../services/readStatus.js";
 import { store as configStore } from "./configHandler.js";
 
 async function getFolderSize(directoryPath: string): Promise<number> {
@@ -116,40 +117,18 @@ export const handleGetStatistics = async () => {
       byHitomiId: duplicateBooksByHitomiId,
     };
 
-    // 읽기 진행 상황
-    // 다 읽은 책: current_page >= page_count
-    const readBooks = await db("Book")
-      .where("current_page", ">", 0)
-      .whereRaw("current_page >= page_count")
-      .count("* as count")
-      .first();
+    // 읽기 진행 상황 — 라이브러리의 읽음 필터와 같은 기준
+    const readCounts = await countByReadStatus(db);
 
-    // 읽는 중인 책: 1 < current_page < page_count (1페이지만 본 책 제외)
-    const readingBooks = await db("Book")
-      .where("current_page", ">", 1)
-      .whereRaw("current_page < page_count")
-      .count("* as count")
-      .first();
-
-    // 안읽은 책: current_page = 0 또는 null 또는 1 (1페이지만 본 책 포함)
-    const unreadBooks = await db("Book")
-      .where((builder) => {
-        builder
-          .where("current_page", 0)
-          .orWhere("current_page", 1)
-          .orWhereNull("current_page");
-      })
-      .count("* as count")
-      .first();
     const favoriteBooks = await db("Book")
       .where("is_favorite", true)
       .count("* as count")
       .first();
 
     const readingProgress = {
-      read: readBooks ? (readBooks.count as number) : 0,
-      reading: readingBooks ? (readingBooks.count as number) : 0,
-      unread: unreadBooks ? (unreadBooks.count as number) : 0,
+      read: readCounts.completed,
+      reading: readCounts.reading,
+      unread: readCounts.unread,
       favorites: favoriteBooks ? (favoriteBooks.count as number) : 0,
     };
 

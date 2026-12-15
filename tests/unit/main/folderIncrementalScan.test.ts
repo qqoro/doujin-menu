@@ -132,6 +132,19 @@ describe("폴더 책 증분 스캔", () => {
     expect((await db("Book").where("path", book).first()).page_count).toBe(2);
   });
 
+  it("뷰어가 읽는 gif·bmp도 페이지 수에 센다", async () => {
+    const lib = path.join(tempRoot, `lib-${caseIndex++}`);
+    const book = path.join(lib, "책");
+    await fs.mkdir(book, { recursive: true });
+    await fs.writeFile(path.join(book, "001.jpg"), "fake-image-bytes");
+    await fs.writeFile(path.join(book, "002.gif"), "fake-image-bytes");
+    await fs.writeFile(path.join(book, "003.bmp"), "fake-image-bytes");
+
+    await scanDirectory(lib);
+
+    expect((await db("Book").where("path", book).first()).page_count).toBe(3);
+  });
+
   it("폴더 안 info.txt를 제자리에서 고치면 다시 읽는다", async () => {
     const { lib, book } = await scannedFolderBook(info("원래 제목"));
     const infoPath = path.join(book, "info.txt");

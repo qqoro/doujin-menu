@@ -2,6 +2,8 @@ import * as api from "@/api";
 import { ipcRenderer } from "@/api";
 import { usePermanentDelete } from "@/composables/usePermanentDelete";
 import type { GalleryDto } from "@/../types/ipc";
+import { invalidateAfterBookDelete } from "@/lib/bookQueries";
+import { useQueryClient } from "@tanstack/vue-query";
 import { ref } from "vue";
 import { toast } from "vue-sonner";
 
@@ -18,6 +20,7 @@ import { toast } from "vue-sonner";
  * @param onDeleted 삭제 성공 후 호출됩니다. 보유 여부 맵 갱신에 씁니다.
  */
 export function useGalleryDelete(onDeleted?: (galleryId: number) => void) {
+  const queryClient = useQueryClient();
   const isOpen = ref(false);
   const target = ref<GalleryDto | null>(null);
 
@@ -52,6 +55,7 @@ export function useGalleryDelete(onDeleted?: (galleryId: number) => void) {
       toast.success("책 삭제 완료", {
         description: `${gallery.title.display}이(가) 삭제되었습니다.`,
       });
+      void invalidateAfterBookDelete(queryClient);
       onDeleted?.(gallery.id);
     } catch (error) {
       console.error("책 삭제 실패:", error);

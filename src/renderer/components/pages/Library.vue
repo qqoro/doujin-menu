@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invalidateBookLists } from "@/lib/bookQueries";
 import HelpDialog from "@/components/common/HelpDialog.vue";
 import {
   AlertDialog,
@@ -670,7 +671,7 @@ const handleToggleFavorite = async (
       bookId,
       !currentIsFavorite,
     );
-    queryClient.invalidateQueries({ queryKey: ["books"] });
+    void invalidateBookLists(queryClient);
     toast.success(`즐겨찾기 ${newFavoriteStatus ? "추가" : "해제"}되었습니다.`);
   } catch (error) {
     console.error(`Failed to toggle favorite for book ${bookId}:`, error);

@@ -65,6 +65,24 @@ describe("이미지 다운로드 루프", () => {
     );
   });
 
+  it("쓰다 끊긴 파일은 받은 것으로 치지 않고 다시 받는다", async () => {
+    await writeFile(path.join(targetDir, "000001.webp.part"), "잘린 조각");
+    const fetchImpl = vi.fn(async () => okResponse("온전한 파일"));
+
+    await downloadImages({
+      urls: ["https://x/a.webp"],
+      targetDir,
+      retryDelay: noDelay,
+      fetchImpl,
+    });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(await readdir(targetDir)).toEqual(["000001.webp"]);
+    expect(await readFile(path.join(targetDir, "000001.webp"), "utf8")).toBe(
+      "온전한 파일",
+    );
+  });
+
   it("실패하면 다시 시도한다", async () => {
     let attempts = 0;
     const fetchImpl = vi.fn(async () => {

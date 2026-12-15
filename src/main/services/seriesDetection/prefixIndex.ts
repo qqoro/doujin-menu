@@ -85,7 +85,6 @@ export class PrefixIndex {
    * 새 책을 인덱스에 추가하고 매칭 결과를 반환합니다.
    */
   addBook(book: Book): {
-    prefix: string;
     existingBookIds: number[];
     seriesId: number | null;
   } {
@@ -96,7 +95,6 @@ export class PrefixIndex {
       if (shouldGroupTitles(entry.key, key, null, vol.volumeNumber)) {
         entry.bookIds.add(book.id);
         return {
-          prefix: key.full,
           existingBookIds: [...entry.bookIds].filter((id) => id !== book.id),
           seriesId: entry.seriesId,
         };
@@ -111,19 +109,19 @@ export class PrefixIndex {
     });
 
     return {
-      prefix: key.full,
       existingBookIds: [],
       seriesId: null,
     };
   }
 
   /**
-   * 특정 접두사(비교 키 full)에 해당하는 엔트리의 시리즈 ID를 설정합니다.
+   * 책이 속한 엔트리의 시리즈 ID를 설정합니다.
    * 새 시리즈가 생성되었을 때 인덱스에 반영하기 위해 사용합니다.
+   * 엔트리의 키는 처음 들어온 책의 제목이라, 나중 책의 제목으로는 찾을 수 없습니다.
    */
-  setSeriesForPrefix(prefix: string, seriesId: number): void {
+  setSeriesForBook(bookId: number, seriesId: number): void {
     for (const entry of this.entries) {
-      if (entry.key.full === prefix) {
+      if (entry.bookIds.has(bookId)) {
         entry.seriesId = seriesId;
         return;
       }
