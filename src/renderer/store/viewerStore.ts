@@ -2,9 +2,10 @@ import { toMediaUrl } from "@/lib/mediaUrl";
 import { getBook, ipcRenderer, setWindowTitle } from "@/api";
 import { watchDebounced } from "@vueuse/core";
 import { defineStore } from "pinia";
-import { computed, nextTick, ref, toRaw, watch } from "vue";
+import { computed, markRaw, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 import { remotePageUrls } from "@/lib/remotePage";
+import { createWebtoonScroller } from "@/lib/webtoonScroll";
 import type { FilterParams, GalleryDto } from "../../types/ipc";
 import {
   nextSortBy,
@@ -40,7 +41,6 @@ export const useViewerStore = defineStore("viewer", () => {
   const error = ref<string | null>(null);
   const viewerRestoreLastSession = ref(true);
   const viewerAutoFitZoom = ref(true);
-  const images = ref<HTMLElement[] | null>(null);
   const viewerHideNavigationOverlay = ref(false);
   const hidePageNumber = ref(false);
   const viewerHideToast = ref(false);
@@ -59,7 +59,7 @@ export const useViewerStore = defineStore("viewer", () => {
   const isAutoPlay = ref(false);
   const autoPlayInterval = ref(5); // seconds
   const autoPlayTimer = ref<number | null>(null);
-  const webtoonScrollRef = ref<HTMLElement | null>(null); // 웹툰 스크롤 컨테이너 ref
+  const webtoon = markRaw(createWebtoonScroller());
 
   // Auto-next-book state
   const isAutoNextBook = ref(false);
@@ -171,14 +171,7 @@ export const useViewerStore = defineStore("viewer", () => {
     // 웹툰 모드: 자동 스크롤, 일반 모드: 자동 페이지 넘김
     if (readingMode.value === "webtoon") {
       autoPlayTimer.value = window.setInterval(() => {
-        if (webtoonScrollRef.value) {
-          // 뷰포트 높이의 70%만큼 스크롤
-          const scrollAmount = webtoonScrollRef.value.clientHeight * 0.7;
-          webtoonScrollRef.value.scrollBy({
-            top: scrollAmount,
-            behavior: "smooth",
-          });
-        }
+        webtoon.scrollByViewport(0.7);
       }, autoPlayInterval.value * 1000);
     } else {
       autoPlayTimer.value = window.setInterval(() => {
@@ -329,14 +322,8 @@ export const useViewerStore = defineStore("viewer", () => {
       },
     });
 
-    if (readingMode.value === "webtoon" && images.value) {
-      const imageEl = images.value.find(
-        (el) => Number(el.getAttribute("data-page-num")) === currentPage.value,
-      );
-
-      nextTick(() => {
-        imageEl?.scrollIntoView({ behavior: "instant", block: "start" });
-      });
+    if (readingMode.value === "webtoon") {
+      webtoon.scrollToPage(currentPage.value);
     }
   }
 
@@ -616,7 +603,7 @@ export const useViewerStore = defineStore("viewer", () => {
     }
     showToast.value = false;
     toastMessage.value = "";
-    images.value = null;
+    webtoon.clearImages();
   }
 
   // 자동 전환된 읽기 모드 복원
@@ -809,7 +796,7 @@ export const useViewerStore = defineStore("viewer", () => {
         pagePaths.value = pathResult.data.map((p) => toMediaUrl(p));
         totalPages.value = pagePaths.value.length;
         // 웹툰 스크롤 영역은 책이 바뀌어도 그대로라 이전 책의 위치가 남는다
-        if (webtoonScrollRef.value) webtoonScrollRef.value.scrollTop = 0;
+        webtoon.scrollToTop();
         bookTitle.value = pathResult.title || null;
         is_favorite.value = !!pathResult.is_favorite; // 즐겨찾기 상태 업데이트
       } else {
@@ -923,7 +910,7 @@ export const useViewerStore = defineStore("viewer", () => {
     currentImageUrl,
     isAutoPlay,
     autoPlayInterval,
-    webtoonScrollRef,
+    webtoon,
     isAutoNextBook,
     autoNextBookMode,
     autoPlayStopPage,
@@ -967,7 +954,6 @@ export const useViewerStore = defineStore("viewer", () => {
     showToast,
     toastMessage,
     showToastMessage,
-    images,
     zoomLevel,
     panX,
     panY,

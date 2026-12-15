@@ -93,7 +93,6 @@ const {
   rightPageUrl,
   showToast,
   toastMessage,
-  images,
   zoomLevel,
   panX,
   panY,
@@ -456,9 +455,7 @@ const handleMouseMoveForDrag = (e: MouseEvent) => {
   }
 
   if (readingMode.value === "webtoon" && webtoonRef.value) {
-    // 웹툰 모드: 스크롤 위치 조정
-    webtoonRef.value.scrollLeft = webtoonRef.value.scrollLeft - deltaX;
-    webtoonRef.value.scrollTop = webtoonRef.value.scrollTop - deltaY;
+    store.webtoon.panBy(deltaX, deltaY);
     dragStartX.value = e.clientX;
     dragStartY.value = e.clientY;
   } else {
@@ -470,38 +467,11 @@ const handleMouseMoveForDrag = (e: MouseEvent) => {
 // 웹툰 모드 스크롤 위치 추적 및 페이지 업데이트
 const handleScroll = useThrottleFn(
   () => {
-    if (readingMode.value !== "webtoon" || !webtoonRef.value) return;
+    if (readingMode.value !== "webtoon") return;
 
-    const scrollTop = webtoonRef.value.scrollTop;
-    const images = webtoonImages.value;
-    let newCurrentPage = 1;
-
-    // 컨테이너에 걸린 zoom은 scrollTop에는 반영되지만 offsetTop에는 반영되지
-    // 않는다. 환산하지 않고 비교하면 확대 시 엉뚱한 페이지가 잡히고, 그 값에서
-    // 다음 페이지 이동이 시작돼 키보드로 넘길수록 점점 튄다.
-    const imageSpaceScrollTop = scrollTop / (zoomLevel.value / 100);
-
-    for (const img of images) {
-      if (
-        img.offsetTop <= imageSpaceScrollTop + 10 &&
-        img.offsetTop + img.offsetHeight > imageSpaceScrollTop
-      ) {
-        newCurrentPage = Number(img.getAttribute("data-page-num"));
-        break;
-      }
-    }
-
-    // Edge case: if scrolled to the very bottom, ensure last page is shown
-    if (
-      scrollTop + webtoonRef.value.clientHeight >=
-      webtoonRef.value.scrollHeight - 5
-    ) {
-      // -5 for a small buffer
-      newCurrentPage = totalPages.value;
-    }
-
-    if (store.currentPage !== newCurrentPage) {
-      store.currentPage = newCurrentPage;
+    const page = store.webtoon.currentPage(zoomLevel.value, totalPages.value);
+    if (page !== null && store.currentPage !== page) {
+      store.currentPage = page;
     }
   },
   500,
@@ -509,7 +479,7 @@ const handleScroll = useThrottleFn(
 );
 
 watch(webtoonImages, (elements) => {
-  images.value = elements;
+  store.webtoon.setImages(elements);
 });
 
 /** 페이지 모드에서 미리 받아 두는 장 수 */
@@ -630,11 +600,10 @@ onMounted(async () => {
   }, 3000);
 });
 
-// webtoonRef 변경 시 store에 동기화
 watch(
   webtoonRef,
   (newRef) => {
-    store.webtoonScrollRef = newRef;
+    store.webtoon.attach(newRef);
     // 방향키 스크롤은 포커스가 있는 스크롤 영역에만 듣는다. 포커스가 body에
     // 남아 있으면 한 번 클릭하기 전까지 키가 아무 일도 하지 않는다
     newRef?.focus({ preventScroll: true });
@@ -644,7 +613,7 @@ watch(
 
 onUnmounted(() => {
   store.cleanup();
-  store.webtoonScrollRef = null; // ref 제거
+  store.webtoon.attach(null);
   ipcRenderer.send("set-fullscreen-window", false);
   ipcRenderer.off("window-maximized", handleWindowMaximized);
   if (cursorHideTimer !== null) {
