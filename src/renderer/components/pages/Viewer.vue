@@ -11,8 +11,9 @@ import {
 } from "@/api";
 import PageImage from "@/components/common/PageImage.vue";
 import BookInfoDialog from "@/components/feature/BookInfoDialog.vue";
-import ViewerGalleryDownload from "@/components/feature/viewer/ViewerGalleryDownload.vue";
+import ViewerHeader from "@/components/feature/viewer/ViewerHeader.vue";
 import ViewerHelpDialog from "@/components/feature/viewer/ViewerHelpDialog.vue";
+import ViewerSettingsPopover from "@/components/feature/viewer/ViewerSettingsPopover.vue";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,15 +27,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
-import { Switch } from "@/components/ui/switch";
-import { Input } from "@/components/ui/input";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Tooltip,
   TooltipContent,
@@ -76,16 +69,11 @@ const queryClient = useQueryClient();
 const isNewWindow = ref(false);
 const isMaximized = ref(false);
 
-// 새 창 모드용 윈도우 제어 (모두 이 창 자신을 대상으로 동작해야 함)
-const minimizeWindow = () => ipcRenderer.send("minimize-window");
-const maximizeToggleWindow = () => ipcRenderer.send("maximize-toggle-window");
-
 // 히스토리 추가 대기 상태 (페이지를 실제로 봤을 때만 기록하기 위함)
 const pendingHistoryBookId = ref<number | null>(null);
 
 const {
   bookId,
-  gallery,
   galleryId,
   leftPage,
   rightPage,
@@ -96,16 +84,11 @@ const {
   error,
   readingMode,
   pagePaths,
-  bookTitle,
   isAutoPlay,
   autoPlayInterval,
-  isAutoNextBook,
-  autoNextBookMode,
-  autoPlayStopPage,
   viewerAutoFitZoom,
   is_favorite,
   viewerDoublePageView,
-  viewerShowCoverAlone,
   leftPageUrl,
   rightPageUrl,
   showToast,
@@ -831,235 +814,12 @@ useKeybindings(
   >
     <!-- 헤더 -->
     <Transition name="fade">
-      <div
+      <ViewerHeader
         v-if="showControls"
-        data-viewer-controls
-        class="bg-muted-foreground/65 supports-[backdrop-filter]:bg-muted-foreground/55 fixed top-0 right-0 left-0 z-50 box-content flex h-12 items-center justify-between gap-2 pt-[env(safe-area-inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] backdrop-blur-sm transition-opacity duration-300 supports-[backdrop-filter]:backdrop-blur-sm"
-        style="-webkit-app-region: drag"
-      >
-        <TooltipProvider>
-          <div class="flex min-w-0 flex-1 items-center gap-1">
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="text-background hover:bg-background/15 hover:text-background size-8"
-                  style="-webkit-app-region: no-drag"
-                  @click="isNewWindow ? closeCurrentWindow() : router.back()"
-                >
-                  <Icon
-                    icon="solar:alt-arrow-left-line-duotone"
-                    class="size-5"
-                  />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p v-if="isNewWindow" class="flex items-center gap-1">
-                  창 닫기 <kbd>Esc</kbd>
-                </p>
-                <p v-else class="flex items-center gap-1">
-                  {{ isGallery ? "돌아가기" : "라이브러리로 돌아가기" }}
-                  <kbd>Esc</kbd>
-                </p>
-              </TooltipContent>
-            </Tooltip>
-            <h1 class="text-background truncate px-2 text-xl font-bold">
-              {{ bookTitle || "만화책 뷰어" }}
-            </h1>
-          </div>
-          <div class="flex items-center gap-1">
-            <!-- 시리즈 네비게이션 버튼 -->
-            <div
-              v-if="book?.series_collection_id"
-              class="border-background/25 mr-1 flex items-center gap-1 border-r pr-1"
-            >
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    class="text-background hover:bg-background/15 hover:text-background size-8"
-                    style="-webkit-app-region: no-drag"
-                    @click="store.loadPrevBookInSeries()"
-                  >
-                    <Icon
-                      icon="solar:skip-previous-bold-duotone"
-                      class="size-5"
-                    />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p class="flex items-center gap-1">
-                    시리즈 이전 권 <kbd>Shift</kbd>+<kbd>[</kbd>
-                  </p>
-                </TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    class="text-background hover:bg-background/15 hover:text-background size-8"
-                    style="-webkit-app-region: no-drag"
-                    @click="store.loadNextBookInSeries()"
-                  >
-                    <Icon icon="solar:skip-next-bold-duotone" class="size-5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p class="flex items-center gap-1">
-                    시리즈 다음 권 <kbd>Shift</kbd>+<kbd>]</kbd>
-                  </p>
-                </TooltipContent>
-              </Tooltip>
-            </div>
-            <Tooltip v-if="!isGallery">
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="text-background hover:bg-background/15 hover:text-background size-8"
-                  style="-webkit-app-region: no-drag"
-                  @click="store.loadPrevBook()"
-                >
-                  <Icon icon="solar:rewind-back-bold-duotone" class="size-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p class="flex items-center gap-1">이전 책 <kbd>[</kbd></p>
-              </TooltipContent>
-            </Tooltip>
-            <!-- 휴대폰은 하단 칩 바의 ▶를 쓴다 -->
-            <Tooltip v-if="!IS_REMOTE">
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="text-background hover:bg-background/15 hover:text-background size-8"
-                  style="-webkit-app-region: no-drag"
-                  @click="store.toggleAutoPlay"
-                >
-                  <Icon
-                    :icon="
-                      isAutoPlay
-                        ? 'solar:pause-bold-duotone'
-                        : 'solar:play-bold-duotone'
-                    "
-                    class="size-5"
-                  />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <div class="grid grid-cols-2 gap-x-2 gap-y-1">
-                  <span>자동 재생</span>
-                  <div class="flex items-center gap-1">
-                    <kbd>Ctrl</kbd>+<kbd>1-9</kbd>
-                  </div>
-                  <span>정지</span>
-                  <div class="flex items-center gap-1">
-                    <kbd>Ctrl</kbd>+<kbd>0</kbd>
-                  </div>
-                </div>
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip v-if="!isGallery">
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="text-background hover:bg-background/15 hover:text-background size-8"
-                  style="-webkit-app-region: no-drag"
-                  @click="store.loadNextBook()"
-                >
-                  <Icon
-                    icon="solar:rewind-forward-bold-duotone"
-                    class="size-5"
-                  />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p class="flex items-center gap-1">다음 책 <kbd>]</kbd></p>
-              </TooltipContent>
-            </Tooltip>
-            <!-- 랜덤 책 버튼 -->
-            <Tooltip v-if="!isGallery">
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="text-background hover:bg-background/15 hover:text-background size-8"
-                  style="-webkit-app-region: no-drag"
-                  @click="store.loadNextBook('random')"
-                >
-                  <Icon icon="solar:shuffle-bold-duotone" class="size-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p class="flex items-center gap-1">랜덤 책 <kbd>\</kbd></p>
-              </TooltipContent>
-            </Tooltip>
-            <ViewerGalleryDownload v-if="gallery" :gallery="gallery" />
-            <Tooltip v-if="!isGallery">
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="text-background hover:bg-background/15 hover:text-background size-8"
-                  style="-webkit-app-region: no-drag"
-                  @click="store.toggleFavorite()"
-                >
-                  <Icon
-                    :icon="
-                      is_favorite
-                        ? 'solar:star-bold-duotone'
-                        : 'solar:star-outline'
-                    "
-                    class="size-5"
-                  />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>즐겨찾기</p>
-              </TooltipContent>
-            </Tooltip>
-            <!-- 새 창 모드일 때 윈도우 타이틀바 스타일 창 제어 버튼 -->
-            <div
-              v-if="isNewWindow"
-              class="border-background/25 ml-1 flex items-stretch border-l"
-              style="-webkit-app-region: no-drag"
-            >
-              <button
-                type="button"
-                class="text-background hover:bg-background/15 flex w-9 items-center justify-center transition-colors"
-                title="최소화"
-                @click="minimizeWindow"
-              >
-                <Icon icon="lucide:minus" class="size-4" />
-              </button>
-              <button
-                type="button"
-                class="text-background hover:bg-background/15 flex w-9 items-center justify-center transition-colors"
-                :title="isMaximized ? '최대화 복원' : '최대화'"
-                @click="maximizeToggleWindow"
-              >
-                <Icon
-                  :icon="isMaximized ? 'lucide:copy' : 'lucide:square'"
-                  class="size-3.5"
-                />
-              </button>
-              <button
-                type="button"
-                class="text-background hover:bg-destructive hover:text-destructive-foreground flex w-9 items-center justify-center transition-colors"
-                title="닫기"
-                @click="closeCurrentWindow"
-              >
-                <Icon icon="lucide:x" class="size-4" />
-              </button>
-            </div>
-          </div>
-        </TooltipProvider>
-      </div>
+        :is-new-window="isNewWindow"
+        :is-maximized="isMaximized"
+        :in-series="!!book?.series_collection_id"
+      />
     </Transition>
 
     <!-- 뷰어 영역 -->
@@ -1368,197 +1128,7 @@ useKeybindings(
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
-          <TooltipProvider>
-            <Tooltip>
-              <Popover :open="openSetting" @update:open="openSetting = $event">
-                <TooltipTrigger as-child>
-                  <PopoverTrigger as-child>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="text-background hover:bg-background/15 hover:text-background size-8"
-                    >
-                      <Icon icon="solar:settings-bold-duotone" class="size-5" />
-                    </Button>
-                  </PopoverTrigger>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p>뷰어 설정</p>
-                </TooltipContent>
-                <PopoverContent class="w-80">
-                  <div class="grid gap-4">
-                    <div class="space-y-2">
-                      <h4 class="leading-none font-medium">보기 설정</h4>
-                      <p class="text-muted-foreground text-sm">
-                        페이지를 보는 방식을 설정합니다.
-                      </p>
-                    </div>
-                    <div class="grid gap-2">
-                      <div class="grid grid-cols-3 items-center gap-4">
-                        <Label>읽기 방향</Label>
-                        <div class="col-span-2">
-                          <ToggleGroup
-                            type="single"
-                            :model-value="readingMode"
-                            variant="outline"
-                            @update:model-value="
-                              (mode) => {
-                                if (mode)
-                                  store.setReadingMode(
-                                    mode as 'ltr' | 'rtl' | 'webtoon',
-                                  );
-                              }
-                            "
-                          >
-                            <ToggleGroupItem
-                              value="ltr"
-                              aria-label="Left-to-right"
-                              class="flex-1"
-                            >
-                              <Icon
-                                icon="solar:arrow-right-bold-duotone"
-                                class="h-5 w-5"
-                              />
-                            </ToggleGroupItem>
-                            <ToggleGroupItem
-                              value="rtl"
-                              aria-label="Right-to-left"
-                              class="flex-1"
-                            >
-                              <Icon
-                                icon="solar:arrow-left-bold-duotone"
-                                class="h-5 w-5"
-                              />
-                            </ToggleGroupItem>
-                            <ToggleGroupItem
-                              value="webtoon"
-                              aria-label="Webtoon mode"
-                              class="flex-1"
-                            >
-                              <Icon
-                                icon="solar:arrow-down-bold-duotone"
-                                class="h-5 w-5"
-                              />
-                            </ToggleGroupItem>
-                          </ToggleGroup>
-                        </div>
-                      </div>
-                      <div class="grid grid-cols-3 items-center gap-4">
-                        <Label>더블 페이지</Label>
-                        <Switch
-                          :model-value="viewerDoublePageView"
-                          class="col-span-2"
-                          :disabled="readingMode === 'webtoon'"
-                          @update:model-value="store.setDoublePage"
-                        />
-                      </div>
-                      <div class="grid grid-cols-3 items-center gap-4">
-                        <Label>표지 따로 보기</Label>
-                        <Switch
-                          :model-value="viewerShowCoverAlone"
-                          class="col-span-2"
-                          :disabled="
-                            !viewerDoublePageView || readingMode === 'webtoon'
-                          "
-                          @update:model-value="store.setShowCoverAlone"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <div class="mt-4 grid gap-4 border-t pt-4">
-                    <div class="space-y-2">
-                      <h4 class="leading-none font-medium">자동 넘김 설정</h4>
-                      <p class="text-muted-foreground text-sm">
-                        자동으로 페이지를 넘기는 기능에 대한 설정입니다.
-                      </p>
-                    </div>
-                    <div class="grid gap-2">
-                      <div class="grid grid-cols-3 items-center gap-4">
-                        <Label>넘김 간격</Label>
-                        <div class="col-span-2 flex items-center gap-2">
-                          <Slider
-                            :model-value="[autoPlayInterval]"
-                            :min="1"
-                            :max="30"
-                            :step="1"
-                            :disabled="isAutoPlay"
-                            @update:model-value="
-                              (v) => store.setAutoPlayInterval(v![0])
-                            "
-                          />
-                          <span class="font-mono text-sm"
-                            >{{ autoPlayInterval }}s</span
-                          >
-                        </div>
-                      </div>
-                      <div class="grid grid-cols-3 items-center gap-4">
-                        <Label>다음 책 자동 재생</Label>
-                        <Switch
-                          :model-value="isAutoNextBook"
-                          class="col-span-2"
-                          @update:model-value="store.toggleAutoNextBook"
-                        />
-                      </div>
-                      <div class="grid grid-cols-3 items-center gap-4">
-                        <Label>재생 순서</Label>
-                        <ToggleGroup
-                          type="single"
-                          :model-value="autoNextBookMode"
-                          variant="outline"
-                          class="col-span-2"
-                          @update:model-value="
-                            (mode) => {
-                              if (mode)
-                                store.setNextBookMode(
-                                  mode as 'next' | 'random',
-                                );
-                            }
-                          "
-                        >
-                          <ToggleGroupItem value="next" class="text-xs"
-                            >순차</ToggleGroupItem
-                          >
-                          <ToggleGroupItem value="random" class="text-xs"
-                            >랜덤</ToggleGroupItem
-                          >
-                        </ToggleGroup>
-                      </div>
-                      <!-- 자동 넘김 종료 설정 -->
-                      <div class="grid grid-cols-3 items-center gap-4">
-                        <Label>자동 넘김 종료</Label>
-                        <Switch
-                          :model-value="autoPlayStopPage !== null"
-                          class="col-span-2"
-                          @update:model-value="store.toggleAutoPlayStopPage()"
-                        />
-                      </div>
-                      <div
-                        v-if="autoPlayStopPage !== null"
-                        class="grid grid-cols-3 items-center gap-4"
-                      >
-                        <Label class="text-muted-foreground">종료 페이지</Label>
-                        <div class="col-span-2 flex items-center gap-2">
-                          <Input
-                            type="number"
-                            :model-value="autoPlayStopPage ?? 1"
-                            :min="1"
-                            class="w-20"
-                            @update:model-value="
-                              (val) =>
-                                store.setAutoPlayStopPage(Number(val) || null)
-                            "
-                          />
-                          <span class="text-muted-foreground text-xs"
-                            >페이지</span
-                          >
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </Tooltip>
-          </TooltipProvider>
+          <ViewerSettingsPopover v-model:open="openSetting" />
           <ViewerHelpDialog
             v-if="!IS_REMOTE"
             @update:open="isHelpOpen = $event"
