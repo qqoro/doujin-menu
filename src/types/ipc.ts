@@ -858,24 +858,6 @@ export interface IpcChannels {
       error?: string;
     };
   };
-  "run-series-detection-for-book": {
-    request: {
-      bookId: number;
-      options?: {
-        minConfidence?: number;
-        minBooks?: number;
-      };
-    };
-    response: {
-      success: boolean;
-      data?: {
-        seriesName: string;
-        confidence: number;
-        books: Book[];
-      } | null;
-      error?: string;
-    };
-  };
   "auto-detect-series-for-book": {
     request: number;
     response: {
@@ -956,17 +938,6 @@ export interface IpcChannels {
     response: {
       success: boolean;
       data?: Book[];
-      error?: string;
-    };
-  };
-  "get-series-navigation-book": {
-    request: {
-      currentBookId: number;
-      direction: "next" | "previous";
-    };
-    response: {
-      success: boolean;
-      data?: { id: number; title: string } | null;
       error?: string;
     };
   };

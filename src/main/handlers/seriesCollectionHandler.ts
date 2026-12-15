@@ -4,12 +4,16 @@ import { fileURLToPath } from "url";
 import { Worker } from "worker_threads";
 import db from "../db/index.js";
 import type {
-  Book,
   SeriesCollection,
   SeriesCollectionWithBooks,
 } from "../db/types.js";
 import { console } from "../main.js";
-import { detectSeriesForBook } from "../services/seriesDetection/seriesDetector.js";
+import {
+  appendBookToSeries,
+  detectAndCreateSeries,
+  loadDetectionBooks,
+  nextSeriesOrderIndex,
+} from "../services/seriesAssignment/assignment.js";
 import { computeComparisonKey } from "../services/seriesDetection/titlePatternMatcher.js";
 import { PrefixIndex } from "../services/seriesDetection/prefixIndex.js";
 import type { SerializedIndexEntry } from "../services/seriesDetection/prefixIndex.js";
@@ -32,38 +36,7 @@ let prefixIndex: PrefixIndex | null = null;
  * 앱 시작 시 또는 전체 재감지 후 호출합니다.
  */
 export async function rebuildPrefixIndex(): Promise<PrefixIndex> {
-  const books = await db("Book")
-    .select(
-      "Book.*",
-      db.raw("GROUP_CONCAT(DISTINCT Artist.name) as artists"),
-      db.raw("GROUP_CONCAT(DISTINCT Tag.name) as tags"),
-    )
-    .leftJoin("BookArtist", "Book.id", "BookArtist.book_id")
-    .leftJoin("Artist", "BookArtist.artist_id", "Artist.id")
-    .leftJoin("BookTag", "Book.id", "BookTag.book_id")
-    .leftJoin("Tag", "BookTag.tag_id", "Tag.id")
-    .groupBy("Book.id");
-
-  // 배열 변환
-  const convertBook = (
-    book: Record<string, unknown> & {
-      artists?: string;
-      tags?: string;
-    },
-  ): Book =>
-    ({
-      ...book,
-      artists: book.artists
-        ? book.artists.split(",").map((name: string) => ({ id: 0, name }))
-        : [],
-      tags: book.tags
-        ? book.tags
-            .split(",")
-            .map((name: string) => ({ id: 0, name, color: null }))
-        : [],
-    }) as Book;
-
-  const booksWithArrays = books.map(convertBook);
+  const booksWithArrays = await loadDetectionBooks();
 
   // 시리즈 컬렉션과 해당 bookIds 조회 — JOIN 1회 쿼리로 N+1 해결
   const seriesRows = await db("SeriesCollection")
@@ -527,286 +500,63 @@ export async function handleRunSeriesDetection(
 }
 
 /**
- * 특정 책에 대한 시리즈 감지
- */
-export async function handleRunSeriesDetectionForBook(
-  bookId: number,
-  options?: Partial<DetectionOptions>,
-) {
-  try {
-    // 대상 책 조회
-    const targetBook = await db("Book")
-      .select(
-        "Book.*",
-        db.raw("GROUP_CONCAT(DISTINCT Artist.name) as artists"),
-        db.raw("GROUP_CONCAT(DISTINCT Tag.name) as tags"),
-      )
-      .leftJoin("BookArtist", "Book.id", "BookArtist.book_id")
-      .leftJoin("Artist", "BookArtist.artist_id", "Artist.id")
-      .leftJoin("BookTag", "Book.id", "BookTag.book_id")
-      .leftJoin("Tag", "BookTag.tag_id", "Tag.id")
-      .where("Book.id", bookId)
-      .groupBy("Book.id")
-      .first();
-
-    if (!targetBook) {
-      return {
-        success: false,
-        error: "책을 찾을 수 없습니다",
-      };
-    }
-
-    // 배열 변환 헬퍼
-    const convertBook = (
-      book: Record<string, unknown> & {
-        artists?: string;
-        tags?: string;
-      },
-    ): Book =>
-      ({
-        ...book,
-        artists: book.artists
-          ? book.artists.split(",").map((name: string) => ({ id: 0, name }))
-          : [],
-        tags: book.tags
-          ? book.tags
-              .split(",")
-              .map((name: string) => ({ id: 0, name, color: null }))
-          : [],
-      }) as Book;
-
-    // PrefixIndex가 있으면 매칭된 책만 로드 (전체 로드 방지)
-    const index = getPrefixIndex();
-    if (index) {
-      const lookup = index.addBook(convertBook(targetBook));
-
-      if (lookup.existingBookIds.length > 0) {
-        const matchedBooks = await db("Book")
-          .select(
-            "Book.*",
-            db.raw("GROUP_CONCAT(DISTINCT Artist.name) as artists"),
-            db.raw("GROUP_CONCAT(DISTINCT Tag.name) as tags"),
-          )
-          .leftJoin("BookArtist", "Book.id", "BookArtist.book_id")
-          .leftJoin("Artist", "BookArtist.artist_id", "Artist.id")
-          .leftJoin("BookTag", "Book.id", "BookTag.book_id")
-          .leftJoin("Tag", "BookTag.tag_id", "Tag.id")
-          .whereIn("Book.id", lookup.existingBookIds)
-          .groupBy("Book.id");
-
-        const candidate = await detectSeriesForBook(
-          convertBook(targetBook),
-          matchedBooks.map(convertBook),
-          options,
-        );
-
-        if (!candidate) {
-          return { success: true, data: null };
-        }
-
-        // 시리즈 생성 및 책 할당
-        await db.transaction(async (trx) => {
-          const [seriesId] = await trx("SeriesCollection").insert({
-            name: candidate.seriesName,
-            confidence_score: candidate.confidence,
-            is_auto_generated: true,
-            is_manually_edited: false,
-            created_at: trx.fn.now(),
-            updated_at: trx.fn.now(),
-          });
-
-          for (const bookWithScore of candidate.books) {
-            await trx("Book").where("id", bookWithScore.book.id).update({
-              series_collection_id: seriesId,
-              series_order_index: bookWithScore.orderIndex,
-            });
-          }
-        });
-
-        return { success: true, data: candidate };
-      }
-
-      // 매칭되는 책이 없음
-      return { success: true, data: null };
-    }
-
-    // PrefixIndex가 없으면 폴백: 전체 책 로드 (이 경로는 드묾)
-    const allBooks = await db("Book")
-      .select(
-        "Book.*",
-        db.raw("GROUP_CONCAT(DISTINCT Artist.name) as artists"),
-        db.raw("GROUP_CONCAT(DISTINCT Tag.name) as tags"),
-      )
-      .leftJoin("BookArtist", "Book.id", "BookArtist.book_id")
-      .leftJoin("Artist", "BookArtist.artist_id", "Artist.id")
-      .leftJoin("BookTag", "Book.id", "BookTag.book_id")
-      .leftJoin("Tag", "BookTag.tag_id", "Tag.id")
-      .groupBy("Book.id");
-
-    const candidate = await detectSeriesForBook(
-      convertBook(targetBook),
-      allBooks.map(convertBook),
-      options,
-    );
-
-    if (!candidate) {
-      return { success: true, data: null };
-    }
-
-    // 시리즈 생성 및 책 할당
-    await db.transaction(async (trx) => {
-      const [seriesId] = await trx("SeriesCollection").insert({
-        name: candidate.seriesName,
-        confidence_score: candidate.confidence,
-        is_auto_generated: true,
-        is_manually_edited: false,
-        created_at: trx.fn.now(),
-        updated_at: trx.fn.now(),
-      });
-
-      for (const bookWithScore of candidate.books) {
-        await trx("Book").where("id", bookWithScore.book.id).update({
-          series_collection_id: seriesId,
-          series_order_index: bookWithScore.orderIndex,
-        });
-      }
-    });
-
-    return { success: true, data: candidate };
-  } catch (error) {
-    console.error("시리즈 감지 실행 실패:", error);
-    return {
-      success: false,
-      error: (error as Error).message,
-    };
-  }
-}
-
-/**
  * 책 추가 시 자동으로 시리즈 감지 및 생성
  * config의 seriesDetectionSettings를 참조하여 자동으로 시리즈를 감지하고 생성합니다.
  */
-export async function handleAutoDetectSeriesForBook(bookId: number) {
+export async function handleAutoDetectSeriesForBook(bookId: number): Promise<{
+  success: boolean;
+  matched?: boolean;
+  action?: "added_to_existing" | "new_series";
+  error?: string;
+}> {
   try {
-    // config에서 시리즈 감지 설정 가져오기
     const seriesSettings = store.get("seriesDetectionSettings", {
       minConfidence: 0.7,
       minBooks: 2,
     });
 
-    // 대상 책 조회
-    const targetBook = await db("Book")
-      .select(
-        "Book.*",
-        db.raw("GROUP_CONCAT(DISTINCT Artist.name) as artists"),
-        db.raw("GROUP_CONCAT(DISTINCT Tag.name) as tags"),
-      )
-      .leftJoin("BookArtist", "Book.id", "BookArtist.book_id")
-      .leftJoin("Artist", "BookArtist.artist_id", "Artist.id")
-      .leftJoin("BookTag", "Book.id", "BookTag.book_id")
-      .leftJoin("Tag", "BookTag.tag_id", "Tag.id")
-      .where("Book.id", bookId)
-      .whereNull("Book.series_collection_id") // 이미 시리즈에 속한 책은 제외
-      .groupBy("Book.id")
-      .first();
-
+    // 이미 시리즈에 속한 책은 대상이 아니다
+    const [targetBook] = await loadDetectionBooks((query) =>
+      query.where("Book.id", bookId).whereNull("Book.series_collection_id"),
+    );
     if (!targetBook) {
-      return { success: true, matched: false }; // 책이 없거나 이미 시리즈에 속한 경우
-    }
-
-    // 배열 변환 헬퍼 (함수 상단에 배치)
-    const convertBook = (
-      book: Record<string, unknown> & {
-        artists?: string;
-        tags?: string;
-      },
-    ): Book =>
-      ({
-        ...book,
-        artists: book.artists
-          ? book.artists.split(",").map((name: string) => ({ id: 0, name }))
-          : [],
-        tags: book.tags
-          ? book.tags
-              .split(",")
-              .map((name: string) => ({ id: 0, name, color: null }))
-          : [],
-      }) as Book;
-
-    // 1. PrefixIndex로 기존 시리즈 O(1) 조회 (인덱스가 있으면 활용)
-    const index = getPrefixIndex();
-    if (index) {
-      const lookup = index.addBook(convertBook(targetBook));
-
-      if (lookup.seriesId !== null) {
-        // 기존 시리즈에 추가
-        const maxOrder = await db("Book")
-          .where("series_collection_id", lookup.seriesId)
-          .max("series_order_index as max")
-          .first();
-        const nextOrder =
-          ((maxOrder as { max: number | null } | undefined)?.max || 0) + 1;
-
-        await db("Book").where("id", bookId).update({
-          series_collection_id: lookup.seriesId,
-          series_order_index: nextOrder,
-        });
-
-        broadcast("series-collections-updated");
-        return { success: true, matched: true, action: "added_to_existing" };
-      }
-
-      // 기존 미할당 책과 매칭 → 새 시리즈 생성
-      if (lookup.existingBookIds.length > 0) {
-        // PrefixIndex가 식별한 매칭 책만 로드 (전체 미할당 로드 방지)
-        const matchedBooks = await db("Book")
-          .select(
-            "Book.*",
-            db.raw("GROUP_CONCAT(DISTINCT Artist.name) as artists"),
-            db.raw("GROUP_CONCAT(DISTINCT Tag.name) as tags"),
-          )
-          .leftJoin("BookArtist", "Book.id", "BookArtist.book_id")
-          .leftJoin("Artist", "BookArtist.artist_id", "Artist.id")
-          .leftJoin("BookTag", "Book.id", "BookTag.book_id")
-          .leftJoin("Tag", "BookTag.tag_id", "Tag.id")
-          .whereIn("Book.id", lookup.existingBookIds)
-          .groupBy("Book.id");
-
-        const candidate = await detectSeriesForBook(
-          convertBook(targetBook),
-          matchedBooks.map(convertBook),
-          seriesSettings,
-        );
-
-        if (candidate && candidate.books.length >= seriesSettings.minBooks) {
-          await db.transaction(async (trx) => {
-            const [seriesId] = await trx("SeriesCollection").insert({
-              name: candidate.seriesName,
-              confidence_score: candidate.confidence,
-              is_auto_generated: true,
-              is_manually_edited: false,
-              created_at: trx.fn.now(),
-              updated_at: trx.fn.now(),
-            });
-
-            for (const bookWithScore of candidate.books) {
-              await trx("Book").where("id", bookWithScore.book.id).update({
-                series_collection_id: seriesId,
-                series_order_index: bookWithScore.orderIndex,
-              });
-            }
-            index.setSeriesForBook(bookId, seriesId);
-          });
-          broadcast("series-collections-updated");
-          return { success: true, matched: true, action: "new_series" };
-        }
-      }
       return { success: true, matched: false };
     }
 
-    // PrefixIndex가 없으면 DB 쿼리로 폴백
-    const title = (targetBook as Record<string, unknown>).title as string;
-    const prefix = computeComparisonKey(title).full;
+    const matched = (action: "added_to_existing" | "new_series") => {
+      broadcast("series-collections-updated");
+      return { success: true, matched: true, action };
+    };
+
+    const index = getPrefixIndex();
+    if (index) {
+      const lookup = index.addBook(targetBook);
+
+      if (lookup.seriesId !== null) {
+        await appendBookToSeries(bookId, lookup.seriesId);
+        return matched("added_to_existing");
+      }
+      if (lookup.existingBookIds.length === 0) {
+        return { success: true, matched: false };
+      }
+
+      // 인덱스가 짚어 준 책만 읽어 전체 미할당 책을 불러오지 않는다
+      const seriesId = await detectAndCreateSeries(
+        targetBook,
+        await loadDetectionBooks((query) =>
+          query.whereIn("Book.id", lookup.existingBookIds),
+        ),
+        seriesSettings,
+      );
+      if (seriesId === null) {
+        return { success: true, matched: false };
+      }
+      index.setSeriesForBook(bookId, seriesId);
+      return matched("new_series");
+    }
+
+    // 인덱스가 없을 때의 폴백. 스캔은 미리 인덱스를 만들므로 드문 경로다
+    const prefix = computeComparisonKey(targetBook.title).full;
     if (prefix) {
       const existingSeries = await db("SeriesCollection")
         .whereRaw("LOWER(name) = ?", [prefix.toLowerCase()])
@@ -815,71 +565,22 @@ export async function handleAutoDetectSeriesForBook(bookId: number) {
         .first();
 
       if (existingSeries) {
-        const maxOrder = await db("Book")
-          .where("series_collection_id", existingSeries.id)
-          .max("series_order_index as max")
-          .first();
-        const nextOrder =
-          ((maxOrder as { max: number | null } | undefined)?.max || 0) + 1;
-
-        await db("Book").where("id", bookId).update({
-          series_collection_id: existingSeries.id,
-          series_order_index: nextOrder,
-        });
-
-        broadcast("series-collections-updated");
-        return { success: true, matched: true, action: "added_to_existing" };
+        await appendBookToSeries(bookId, existingSeries.id);
+        return matched("added_to_existing");
       }
     }
 
-    // 2. 기존 시리즈에 매칭되지 않으면 새 시리즈 감지 시도
-    // 참고: 이 경로는 PrefixIndex가 없을 때만 실행됩니다.
-    // 스캔 시에는 사전에 PrefixIndex를 구축하므로 거의 실행되지 않습니다.
-    // 시리즈에 속하지 않은 다른 책들 조회
-    const allBooks = await db("Book")
-      .select(
-        "Book.*",
-        db.raw("GROUP_CONCAT(DISTINCT Artist.name) as artists"),
-        db.raw("GROUP_CONCAT(DISTINCT Tag.name) as tags"),
-      )
-      .leftJoin("BookArtist", "Book.id", "BookArtist.book_id")
-      .leftJoin("Artist", "BookArtist.artist_id", "Artist.id")
-      .leftJoin("BookTag", "Book.id", "BookTag.book_id")
-      .leftJoin("Tag", "BookTag.tag_id", "Tag.id")
-      .whereNull("Book.series_collection_id")
-      .groupBy("Book.id");
-
-    const candidate = await detectSeriesForBook(
-      convertBook(targetBook),
-      allBooks.map(convertBook),
+    const seriesId = await detectAndCreateSeries(
+      targetBook,
+      await loadDetectionBooks((query) =>
+        query.whereNull("Book.series_collection_id"),
+      ),
       seriesSettings,
     );
-
-    if (!candidate || candidate.books.length < seriesSettings.minBooks) {
-      return { success: true, matched: false }; // 감지된 시리즈가 없음
+    if (seriesId === null) {
+      return { success: true, matched: false };
     }
-
-    // 시리즈 생성 및 책 할당
-    await db.transaction(async (trx) => {
-      const [seriesId] = await trx("SeriesCollection").insert({
-        name: candidate.seriesName,
-        confidence_score: candidate.confidence,
-        is_auto_generated: true,
-        is_manually_edited: false,
-        created_at: trx.fn.now(),
-        updated_at: trx.fn.now(),
-      });
-
-      for (const bookWithScore of candidate.books) {
-        await trx("Book").where("id", bookWithScore.book.id).update({
-          series_collection_id: seriesId,
-          series_order_index: bookWithScore.orderIndex,
-        });
-      }
-    });
-
-    broadcast("series-collections-updated");
-    return { success: true, matched: true, action: "new_series" };
+    return matched("new_series");
   } catch (error) {
     console.error("자동 시리즈 감지 실패:", error);
     return {
@@ -902,13 +603,7 @@ export async function handleAddBookToSeries(
     let finalOrderIndex = orderIndex;
 
     if (finalOrderIndex === undefined) {
-      const maxOrder = await db("Book")
-        .where("series_collection_id", seriesId)
-        .max("series_order_index as max")
-        .first();
-
-      finalOrderIndex =
-        ((maxOrder as { max: number } | undefined)?.max || 0) + 1;
+      finalOrderIndex = await nextSeriesOrderIndex(seriesId);
     }
 
     await db("Book").where("id", bookId).update({
@@ -1053,63 +748,6 @@ export async function handleMergeSeriesCollections(
     };
   } catch (error) {
     console.error("시리즈 병합 실패:", error);
-    return {
-      success: false,
-      error: (error as Error).message,
-    };
-  }
-}
-
-/**
- * 시리즈 내에서 이전/다음 책 가져오기
- */
-export async function handleGetSeriesNavigationBook(params: {
-  currentBookId: number;
-  direction: "prev" | "next";
-}) {
-  try {
-    const { currentBookId, direction } = params;
-
-    // 현재 책 조회
-    const currentBook = await db("Book")
-      .where("id", currentBookId)
-      .select("series_collection_id", "series_order_index")
-      .first();
-
-    if (!currentBook || !currentBook.series_collection_id) {
-      return {
-        success: true,
-        data: null,
-      };
-    }
-
-    // 이전/다음 책 찾기
-    const operator = direction === "prev" ? "<" : ">";
-    const orderDirection = direction === "prev" ? "desc" : "asc";
-
-    const nextBook = await db("Book")
-      .where("series_collection_id", currentBook.series_collection_id)
-      .where("series_order_index", operator, currentBook.series_order_index)
-      .orderBy("series_order_index", orderDirection)
-      .select("id", "title")
-      .first();
-
-    if (!nextBook) {
-      return {
-        success: true,
-        data: null,
-      };
-    }
-
-    return {
-      success: true,
-      data: {
-        bookId: nextBook.id,
-        bookTitle: nextBook.title,
-      },
-    };
-  } catch (error) {
-    console.error("시리즈 네비게이션 책 조회 실패:", error);
     return {
       success: false,
       error: (error as Error).message,
@@ -1335,11 +973,6 @@ export function registerSeriesCollectionHandlers() {
     handleRunSeriesDetection(options),
   );
   ipcMain.handle(
-    "run-series-detection-for-book",
-    (_event, { bookId, options }) =>
-      handleRunSeriesDetectionForBook(bookId, options),
-  );
-  ipcMain.handle(
     "add-book-to-series",
     (_event, { bookId, seriesId, orderIndex }) =>
       handleAddBookToSeries(bookId, seriesId, orderIndex),
@@ -1366,9 +999,6 @@ export function registerSeriesCollectionHandlers() {
   );
   ipcMain.handle("get-series-books", (_event, seriesId) =>
     handleGetSeriesBooks(seriesId),
-  );
-  ipcMain.handle("get-series-navigation-book", (_event, params) =>
-    handleGetSeriesNavigationBook(params),
   );
   ipcMain.handle("cleanup-empty-series", () => handleCleanupEmptySeries());
   ipcMain.handle("auto-detect-series-for-book", (_event, bookId) =>

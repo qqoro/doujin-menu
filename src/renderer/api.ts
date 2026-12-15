@@ -573,27 +573,6 @@ export async function runSeriesDetection(options?: {
 }
 
 /**
- * 특정 책에 대한 시리즈 감지
- */
-export async function runSeriesDetectionForBook(
-  bookId: number,
-  options?: {
-    minConfidence?: number;
-    minBooks?: number;
-  },
-) {
-  const result = await ipcRenderer.invoke("run-series-detection-for-book", {
-    bookId,
-    options,
-  });
-  if (result.success) {
-    return result.data;
-  } else {
-    throw new Error(result.error || "책 시리즈 감지 실패");
-  }
-}
-
-/**
  * 책 추가 시 자동 시리즈 감지 및 생성
  */
 export async function autoDetectSeriesForBook(bookId: number) {
