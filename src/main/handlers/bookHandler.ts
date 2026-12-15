@@ -11,6 +11,14 @@ import {
 } from "../services/bookInfo/infoFile.js";
 import { broadcast } from "../utils/broadcast.js";
 import { sortImageFiles } from "../utils/imageFiles.js";
+import {
+  SORTABLE_COLUMNS,
+  applySortCursor,
+  applySortOrder,
+  normalizeSortBy,
+  normalizeSortOrder,
+  type SortableColumn,
+} from "../services/bookOrder/sortCursor.js";
 import { whereUnderPath } from "../utils/libraryPath.js";
 import { getZipPageNames } from "../utils/zipPages.js";
 import { store as configStore } from "./configHandler.js";
@@ -714,30 +722,12 @@ export const seededShuffleOrderSql = (
   return `((((${h1}) | ((${h1}) >> 16)) - ((${h1}) & ((${h1}) >> 16))) * 2246822519) % 4294967296`;
 };
 
-// `sub.${sortBy}`로 SQL에 들어가므로 목록 밖의 값은 받지 않는다.
-export const SORTABLE_COLUMNS = [
-  "title",
-  "added_at",
-  "file_mtime",
-  "last_read_at",
-  "artists",
-  "groups",
-  "page_count",
-  "hitomi_id",
-  "rating",
-  "random",
-] as const;
-
-export type SortableColumn = (typeof SORTABLE_COLUMNS)[number];
-
-export const normalizeSortBy = (value: unknown): SortableColumn =>
-  SORTABLE_COLUMNS.includes(value as SortableColumn)
-    ? (value as SortableColumn)
-    : "added_at";
-
-// orderByRaw에 그대로 보간된다. 타입은 유니온이지만 값은 라우트 쿼리에서 온다.
-export const normalizeSortOrder = (value: unknown): "asc" | "desc" =>
-  value === "asc" ? "asc" : "desc";
+export {
+  SORTABLE_COLUMNS,
+  normalizeSortBy,
+  normalizeSortOrder,
+  type SortableColumn,
+};
 
 export const handleGetBooks = async (
   params: FilterParams & {
@@ -776,12 +766,8 @@ export const handleGetBooks = async (
       // 시드가 없으면 기존 완전 랜덤 정렬 (실질적으로 도달하지 않는 방어 경로)
       mainQuery.orderByRaw("RANDOM()");
     }
-  } else if (sortBy === "hitomi_id") {
-    mainQuery.orderByRaw(
-      `CAST(sub.hitomi_id AS INTEGER) ${sortOrder}, sub.id ${sortOrder}`,
-    );
   } else {
-    mainQuery.orderBy(`sub.${sortBy}`, sortOrder).orderBy("sub.id", sortOrder);
+    applySortOrder(mainQuery, sortBy, sortOrder);
   }
   mainQuery.offset(pageParam * pageSize).limit(pageSize);
 
@@ -958,6 +944,89 @@ export const handleGetLibraryFolderStats = async (folderPath: string) => {
   }
 };
 
+type NeighborBook = { id: number; title: string };
+
+/**
+ * 그리드 순서에서 현재 책의 앞·뒤 책을 찾는다. 끝에 닿았으면 null이다.
+ * `pickRandom`이면 순서와 상관없이 현재 책이 아닌 아무 책이나 고른다.
+ */
+async function findNeighborBook(
+  currentBookId: number,
+  filter: FilterParams | null,
+  step: "next" | "prev",
+  { excludeCompleted = false, pickRandom = false } = {},
+): Promise<{ book: NeighborBook | null } | { error: string }> {
+  const mainQuery = buildFilteredQuery(filter, {
+    aggregate: aggregateSortColumn(filter?.sortBy),
+  });
+
+  if (excludeCompleted) {
+    mainQuery.where((builder) =>
+      builder
+        .whereNull("sub.page_count")
+        .orWhere("sub.page_count", 0)
+        .orWhereNull("sub.current_page")
+        .orWhereRaw("sub.current_page < sub.page_count"),
+    );
+  }
+
+  const sortBy = normalizeSortBy(filter?.sortBy);
+  const sortOrder = normalizeSortOrder(filter?.sortOrder);
+
+  if (sortBy === "random" || pickRandom) {
+    const shuffleSql = pickRandom
+      ? null
+      : seededShuffleOrderSql(filter?.randomSeed);
+
+    // 시드가 없으면 순서를 재현할 수 없어 아무 책이나 고른다
+    if (!shuffleSql) {
+      const randomBook = await mainQuery
+        .whereNot("sub.id", currentBookId)
+        .orderByRaw("RANDOM()")
+        .first();
+      return { book: randomBook ?? null };
+    }
+
+    // 시드 랜덤에는 방향이 없어 sortOrder와 무관하게 해시 오름차순이 그리드 순서다
+    const currentHashSql = seededShuffleOrderSql(
+      filter?.randomSeed,
+      "Book.id",
+    )!;
+    const forward = step === "next";
+    const neighbor = await mainQuery
+      .whereRaw(
+        `(${shuffleSql}, sub.id) ${forward ? ">" : "<"} ((SELECT ${currentHashSql} FROM Book WHERE Book.id = ?), ?)`,
+        [currentBookId, currentBookId],
+      )
+      .orderByRaw(
+        forward ? `${shuffleSql}, sub.id` : `${shuffleSql} DESC, sub.id DESC`,
+      )
+      .first();
+    return { book: neighbor ?? null };
+  }
+
+  const currentBook = await buildFilteredQuery(null, {
+    aggregate: aggregateSortColumn(sortBy),
+  })
+    .where("sub.id", currentBookId)
+    .first();
+  if (!currentBook) {
+    return { error: "Current book not found" };
+  }
+
+  // 다음 책은 그리드가 정렬된 방향으로, 이전 책은 그 반대로 한 칸 간다
+  const followsGrid = step === "next";
+  const toward = (sortOrder === "asc") === followsGrid ? "asc" : "desc";
+  applySortCursor(mainQuery, {
+    sortBy,
+    currentValue: currentBook[sortBy],
+    currentId: currentBookId,
+    toward,
+  });
+
+  return { book: (await mainQuery.first()) ?? null };
+}
+
 export const handleGetNextBook = async ({
   currentBookId,
   mode,
@@ -968,222 +1037,24 @@ export const handleGetNextBook = async ({
   filter: FilterParams | null;
 }) => {
   try {
-    const mainQuery = buildFilteredQuery(filter, {
-      aggregate: aggregateSortColumn(filter?.sortBy),
+    const result = await findNeighborBook(currentBookId, filter, "next", {
+      excludeCompleted: !!configStore.get("viewerExcludeCompleted"),
+      pickRandom: mode === "random",
     });
-
-    const viewerExcludeCompleted = configStore.get("viewerExcludeCompleted");
-    if (viewerExcludeCompleted) {
-      mainQuery.where((builder) =>
-        builder
-          .whereNull("sub.page_count")
-          .orWhere("sub.page_count", 0)
-          .orWhereNull("sub.current_page")
-          .orWhereRaw("sub.current_page < sub.page_count"),
-      );
-    }
-
-    const sortBy = normalizeSortBy(filter?.sortBy);
-    const sortOrder = normalizeSortOrder(filter?.sortOrder);
-
-    const shuffleSql =
-      sortBy === "random" ? seededShuffleOrderSql(filter?.randomSeed) : null;
-
-    // 명시적 random 모드이거나, 시드 없는 랜덤 정렬이면 완전 랜덤 책으로 이동
-    if (mode === "random" || (sortBy === "random" && !shuffleSql)) {
-      const randomBook = await mainQuery
-        .whereNot("sub.id", currentBookId)
-        .orderByRaw("RANDOM()")
-        .first();
-      if (randomBook) {
-        return {
-          success: true,
-          nextBookId: randomBook.id,
-          nextBookTitle: randomBook.title,
-        };
-      }
-      return { success: true, nextBookId: null };
-    }
-
-    // 시드 랜덤 정렬: 라이브러리 그리드와 동일한 해시 순서상 다음 책으로 이동
-    // (랜덤에는 방향 개념이 없으므로 sortOrder는 무시하고 항상 해시 오름차순)
-    if (sortBy === "random" && shuffleSql) {
-      const currentHashSql = seededShuffleOrderSql(
-        filter?.randomSeed,
-        "Book.id",
-      )!;
-      const nextBook = await mainQuery
-        .whereRaw(
-          `(${shuffleSql}, sub.id) > ((SELECT ${currentHashSql} FROM Book WHERE Book.id = ?), ?)`,
-          [currentBookId, currentBookId],
-        )
-        .orderByRaw(`${shuffleSql}, sub.id`)
-        .first();
-      if (nextBook) {
-        return {
-          success: true,
-          nextBookId: nextBook.id,
-          nextBookTitle: nextBook.title,
-        };
-      }
-      return { success: true, nextBookId: null };
-    }
-
-    // Sequential mode
-    const currentBook = await buildFilteredQuery(null, {
-      aggregate: aggregateSortColumn(sortBy),
-    })
-      .where("sub.id", currentBookId)
-      .first();
-    if (!currentBook) {
-      return { success: false, error: "Current book not found" };
-    }
-
-    if (sortBy === "hitomi_id") {
-      // CAST(NULL AS INTEGER) = NULL 이라 0 비교로 매칭되지 않으므로, hitomi_id가 NULL인 책은
-      // SQLite 정렬 규칙(asc=최소·맨 앞, desc=최대·맨 뒤)에 맞춰 별도 분기한다.
-      const rawHitomiId = currentBook.hitomi_id;
-      const isNullValue = rawHitomiId === null || rawHitomiId === undefined;
-      if (isNullValue) {
-        if (sortOrder === "desc") {
-          // desc 그리드: 값 있는 책(CAST desc) → NULL 그룹(id desc). 다음은 같은 NULL 그룹 내 id가 더 작은 책.
-          mainQuery
-            .whereNull("sub.hitomi_id")
-            .where("sub.id", "<", currentBookId);
-          mainQuery.orderByRaw(
-            "CAST(sub.hitomi_id AS INTEGER) DESC, sub.id DESC",
-          );
-        } else {
-          // asc 그리드: NULL 그룹(id asc)이 맨 앞. 다음은 같은 NULL 그룹 내 id가 더 큰 책,
-          // 또는 값 있는 모든 책(NULL이 가장 작으므로 뒤에 옴).
-          mainQuery.where((builder) =>
-            builder
-              .whereNotNull("sub.hitomi_id")
-              .orWhere((b) =>
-                b
-                  .whereNull("sub.hitomi_id")
-                  .where("sub.id", ">", currentBookId),
-              ),
-          );
-          mainQuery.orderByRaw(
-            "CAST(sub.hitomi_id AS INTEGER) ASC, sub.id ASC",
-          );
-        }
-      } else {
-        const sortValue = Number(rawHitomiId);
-        if (sortOrder === "desc") {
-          mainQuery.where((builder) =>
-            builder
-              .where(db.raw("CAST(sub.hitomi_id AS INTEGER)"), "<", sortValue)
-              .orWhere((b) =>
-                b
-                  .where(
-                    db.raw("CAST(sub.hitomi_id AS INTEGER)"),
-                    "=",
-                    sortValue,
-                  )
-                  .where("sub.id", "<", currentBookId),
-              )
-              // CAST(NULL)은 NULL이라 위 비교 어느 쪽에도 참이 되지 않는다. 이 절이
-              // 없으면 값 있는 책에서 NULL 그룹으로 넘어가지 못하고 이동이 끊긴다.
-              // 아래 ORDER BY가 CAST DESC라 NULL이 뒤로 밀리므로, 값 있는 책이
-              // 남아 있으면 그쪽이 먼저 선택된다.
-              .orWhereNull("sub.hitomi_id"),
-          );
-          mainQuery.orderByRaw(
-            "CAST(sub.hitomi_id AS INTEGER) DESC, sub.id DESC",
-          );
-        } else {
-          mainQuery.where((builder) =>
-            builder
-              .where(db.raw("CAST(sub.hitomi_id AS INTEGER)"), ">", sortValue)
-              .orWhere((b) =>
-                b
-                  .where(
-                    db.raw("CAST(sub.hitomi_id AS INTEGER)"),
-                    "=",
-                    sortValue,
-                  )
-                  .where("sub.id", ">", currentBookId),
-              ),
-          );
-          mainQuery.orderByRaw(
-            "CAST(sub.hitomi_id AS INTEGER) ASC, sub.id ASC",
-          );
-        }
-      }
-    } else {
-      const sortColumn = `sub.${sortBy}`;
-      const sortValue = currentBook[sortBy];
-      // 정렬 값이 NULL인 책(예: 작가/태그 메타데이터가 없는 책)도 커서 비교가 깨지지 않도록
-      // NULL을 SQLite 정렬 규칙(asc=최소, desc=최대)에 맞춰 별도 분기로 처리한다.
-      const isNullValue = sortValue === null || sortValue === undefined;
-      if (sortOrder === "desc") {
-        // desc 그리드 순서: 값 있는 책(col desc) → NULL 그룹(id desc)
-        if (isNullValue) {
-          // 현재 책이 NULL 그룹 → 다음은 같은 NULL 그룹 내 id가 더 작은 책뿐
-          mainQuery.whereNull(sortColumn).where("sub.id", "<", currentBookId);
-        } else {
-          mainQuery.where((builder) =>
-            builder
-              .where(sortColumn, "<", sortValue)
-              .orWhere((b) =>
-                b
-                  .where(sortColumn, "=", sortValue)
-                  .where("sub.id", "<", currentBookId),
-              )
-              // NULL은 어떤 비교에도 참이 되지 않아 이 절이 없으면 값 있는 마지막
-              // 책에서 NULL 그룹으로 넘어가지 못하고 이동이 끝나버린다.
-              // 아래 ORDER BY가 col desc라 NULL이 뒤로 밀리므로, 값 있는 책이
-              // 남아 있으면 그쪽이 먼저 선택된다.
-              .orWhereNull(sortColumn),
-          );
-        }
-        mainQuery.orderBy(sortColumn, "desc").orderBy("sub.id", "desc");
-      } else {
-        // asc 그리드 순서: NULL 그룹(id asc) → 값 있는 책(col asc)
-        if (isNullValue) {
-          // 현재 책이 NULL 그룹(맨 앞) → 다음은 같은 NULL 그룹 내 id가 더 큰 책,
-          // 또는 정렬 값이 있는 모든 책(NULL이 가장 작으므로 뒤에 옴)
-          mainQuery.where((builder) =>
-            builder
-              .whereNotNull(sortColumn)
-              .orWhere((b) =>
-                b.whereNull(sortColumn).where("sub.id", ">", currentBookId),
-              ),
-          );
-        } else {
-          mainQuery.where((builder) =>
-            builder
-              .where(sortColumn, ">", sortValue)
-              .orWhere((b) =>
-                b
-                  .where(sortColumn, "=", sortValue)
-                  .where("sub.id", ">", currentBookId),
-              ),
-          );
-        }
-        mainQuery.orderBy(sortColumn, "asc").orderBy("sub.id", "asc");
-      }
-    }
-
-    const nextBook = await mainQuery.first();
-
-    if (nextBook) {
-      return {
-        success: true,
-        nextBookId: nextBook.id,
-        nextBookTitle: nextBook.title,
-      };
-    } else {
-      return { success: true, nextBookId: null };
-    }
+    if ("error" in result) return { success: false, error: result.error };
+    if (!result.book) return { success: true, nextBookId: null };
+    return {
+      success: true,
+      nextBookId: result.book.id,
+      nextBookTitle: result.book.title,
+    };
   } catch (error) {
     console.error("Failed to get next book:", error);
     return { success: false, error: (error as Error).message };
   }
 };
 
+// 다 읽은 책 건너뛰기는 다음 책에만 적용한다
 export const handleGetPrevBook = async ({
   currentBookId,
   filter,
@@ -1192,199 +1063,14 @@ export const handleGetPrevBook = async ({
   filter: FilterParams | null;
 }) => {
   try {
-    const mainQuery = buildFilteredQuery(filter, {
-      aggregate: aggregateSortColumn(filter?.sortBy),
-    });
-    const sortBy = normalizeSortBy(filter?.sortBy);
-    const sortOrder = normalizeSortOrder(filter?.sortOrder);
-
-    const shuffleSql =
-      sortBy === "random" ? seededShuffleOrderSql(filter?.randomSeed) : null;
-
-    // 시드 없는 랜덤 정렬이면 기존대로 완전 랜덤 책으로 이동
-    if (sortBy === "random" && !shuffleSql) {
-      const randomBook = await mainQuery
-        .whereNot("sub.id", currentBookId)
-        .orderByRaw("RANDOM()")
-        .first();
-      if (randomBook) {
-        return {
-          success: true,
-          prevBookId: randomBook.id,
-          prevBookTitle: randomBook.title,
-        };
-      }
-      return { success: true, prevBookId: null };
-    }
-
-    // 시드 랜덤 정렬: 해시 순서상 이전 책으로 이동 (sortOrder 무시, 해시 내림차순으로 직전 탐색)
-    if (sortBy === "random" && shuffleSql) {
-      const currentHashSql = seededShuffleOrderSql(
-        filter?.randomSeed,
-        "Book.id",
-      )!;
-      const prevBook = await mainQuery
-        .whereRaw(
-          `(${shuffleSql}, sub.id) < ((SELECT ${currentHashSql} FROM Book WHERE Book.id = ?), ?)`,
-          [currentBookId, currentBookId],
-        )
-        .orderByRaw(`${shuffleSql} DESC, sub.id DESC`)
-        .first();
-      if (prevBook) {
-        return {
-          success: true,
-          prevBookId: prevBook.id,
-          prevBookTitle: prevBook.title,
-        };
-      }
-      return { success: true, prevBookId: null };
-    }
-
-    const currentBook = await buildFilteredQuery(null, {
-      aggregate: aggregateSortColumn(sortBy),
-    })
-      .where("sub.id", currentBookId)
-      .first();
-    if (!currentBook) {
-      return { success: false, error: "Current book not found" };
-    }
-
-    if (sortBy === "hitomi_id") {
-      // hitomi_id가 NULL인 책도 커서 비교가 깨지지 않도록 SQLite 정렬 규칙에 맞춰 처리.
-      const rawHitomiId = currentBook.hitomi_id;
-      const isNullValue = rawHitomiId === null || rawHitomiId === undefined;
-      if (isNullValue) {
-        if (sortOrder === "desc") {
-          // desc 그리드 역순 정렬로 first → 현재 직전.
-          // 앞 = 값 있는 모든 책(NULL보다 앞) 또는 같은 NULL 그룹 내 id가 더 큰 책(desc 그리드에서 id가 클수록 앞).
-          mainQuery.where((builder) =>
-            builder
-              .whereNotNull("sub.hitomi_id")
-              .orWhere((b) =>
-                b
-                  .whereNull("sub.hitomi_id")
-                  .where("sub.id", ">", currentBookId),
-              ),
-          );
-          mainQuery.orderByRaw(
-            "CAST(sub.hitomi_id AS INTEGER) ASC, sub.id ASC",
-          );
-        } else {
-          // asc 그리드 역순 정렬로 first. 앞 = 같은 NULL 그룹 내 id가 더 작은 책뿐.
-          mainQuery
-            .whereNull("sub.hitomi_id")
-            .where("sub.id", "<", currentBookId);
-          mainQuery.orderByRaw(
-            "CAST(sub.hitomi_id AS INTEGER) DESC, sub.id DESC",
-          );
-        }
-      } else {
-        const sortValue = Number(rawHitomiId);
-        if (sortOrder === "desc") {
-          mainQuery.where((builder) =>
-            builder
-              .where(db.raw("CAST(sub.hitomi_id AS INTEGER)"), ">", sortValue)
-              .orWhere((b) =>
-                b
-                  .where(
-                    db.raw("CAST(sub.hitomi_id AS INTEGER)"),
-                    "=",
-                    sortValue,
-                  )
-                  .where("sub.id", ">", currentBookId),
-              ),
-          );
-          mainQuery.orderByRaw(
-            "CAST(sub.hitomi_id AS INTEGER) ASC, sub.id ASC",
-          );
-        } else {
-          mainQuery.where((builder) =>
-            builder
-              .where(db.raw("CAST(sub.hitomi_id AS INTEGER)"), "<", sortValue)
-              .orWhere((b) =>
-                b
-                  .where(
-                    db.raw("CAST(sub.hitomi_id AS INTEGER)"),
-                    "=",
-                    sortValue,
-                  )
-                  .where("sub.id", "<", currentBookId),
-              )
-              // CAST(NULL)은 NULL이라 위 비교 어느 쪽에도 참이 되지 않는다. 이 절이
-              // 없으면 값 있는 책에서 NULL 그룹으로 넘어가지 못하고 이동이 끊긴다.
-              // 아래 ORDER BY가 CAST DESC라 NULL이 뒤로 밀리므로, 값 있는 책이
-              // 남아 있으면 그쪽이 먼저 선택된다.
-              .orWhereNull("sub.hitomi_id"),
-          );
-          mainQuery.orderByRaw(
-            "CAST(sub.hitomi_id AS INTEGER) DESC, sub.id DESC",
-          );
-        }
-      }
-    } else {
-      const sortColumn = `sub.${sortBy}`;
-      const sortValue = currentBook[sortBy];
-      // 정렬 값이 NULL인 책도 커서 비교가 깨지지 않도록 SQLite 정렬 규칙에 맞춰 처리.
-      const isNullValue = sortValue === null || sortValue === undefined;
-      if (sortOrder === "desc") {
-        // desc 그리드 순서: 값 있는 책(col desc) → NULL 그룹(id desc)
-        if (isNullValue) {
-          // 현재 책이 NULL 그룹 → 이전은 값 있는 모든 책(NULL보다 앞) 또는
-          // 같은 NULL 그룹 내 id가 더 큰 책(desc 그리드에서 id가 클수록 앞)
-          mainQuery.where((builder) =>
-            builder
-              .whereNotNull(sortColumn)
-              .orWhere((b) =>
-                b.whereNull(sortColumn).where("sub.id", ">", currentBookId),
-              ),
-          );
-        } else {
-          mainQuery.where((builder) =>
-            builder
-              .where(sortColumn, ">", sortValue)
-              .orWhere((b) =>
-                b
-                  .where(sortColumn, "=", sortValue)
-                  .where("sub.id", ">", currentBookId),
-              ),
-          );
-        }
-        mainQuery.orderBy(sortColumn, "asc").orderBy("sub.id", "asc");
-      } else {
-        // asc 그리드 순서: NULL 그룹(id asc) → 값 있는 책(col asc)
-        if (isNullValue) {
-          // 현재 책이 NULL 그룹(맨 앞) → 이전은 같은 NULL 그룹 내 id가 더 작은 책뿐
-          mainQuery.whereNull(sortColumn).where("sub.id", "<", currentBookId);
-        } else {
-          mainQuery.where((builder) =>
-            builder
-              .where(sortColumn, "<", sortValue)
-              .orWhere((b) =>
-                b
-                  .where(sortColumn, "=", sortValue)
-                  .where("sub.id", "<", currentBookId),
-              )
-              // NULL은 어떤 비교에도 참이 되지 않아 이 절이 없으면 값 있는 첫
-              // 책에서 NULL 그룹으로 되돌아가지 못한다. 아래 ORDER BY가 col desc라
-              // NULL이 뒤로 밀리므로, 값 있는 책이 남아 있으면 그쪽이 먼저 선택된다.
-              .orWhereNull(sortColumn),
-          );
-        }
-        mainQuery.orderBy(sortColumn, "desc").orderBy("sub.id", "desc");
-      }
-    }
-
-    const prevBook = await mainQuery.first();
-
-    if (prevBook) {
-      return {
-        success: true,
-        prevBookId: prevBook.id,
-        prevBookTitle: prevBook.title,
-      };
-    } else {
-      return { success: true, prevBookId: null };
-    }
+    const result = await findNeighborBook(currentBookId, filter, "prev");
+    if ("error" in result) return { success: false, error: result.error };
+    if (!result.book) return { success: true, prevBookId: null };
+    return {
+      success: true,
+      prevBookId: result.book.id,
+      prevBookTitle: result.book.title,
+    };
   } catch (error) {
     console.error("Failed to get previous book:", error);
     return { success: false, error: (error as Error).message };
