@@ -17,14 +17,15 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useViewSettings } from "@/composables/useViewSettings";
 import { useVirtualCardList } from "@/composables/useVirtualCardList";
 import { useUiStore } from "@/store/uiStore";
 import { Icon } from "@iconify/vue";
 import ViewOptionsBar from "../common/ViewOptionsBar.vue";
 import PageHeader from "../layout/PageHeader.vue";
 import PageToolbar from "../layout/PageToolbar.vue";
-import { useQuery, useQueryClient } from "@tanstack/vue-query";
-import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { useQueryClient } from "@tanstack/vue-query";
+import { onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import CoverCardShell from "../feature/parts/CoverCardShell.vue";
@@ -45,33 +46,11 @@ const uiStore = useUiStore();
 // 뷰 모드는 설정에 저장해 다음에 들어와도 유지한다
 const viewMode = ref<"grid" | "list">("grid");
 
-const { data: config, isSuccess: isConfigLoaded } = useQuery({
-  queryKey: ["config"],
-  queryFn: () => ipcRenderer.invoke("get-config"),
-});
-
-// 설정에서 불러오는 최초 1회는 저장을 유발하면 안 되므로 플래그로 막는다
-const isViewModeInitialized = ref(false);
-
-watch(
-  isConfigLoaded,
-  (loaded) => {
-    if (!loaded) return;
-    viewMode.value = config.value?.historyViewSettings?.viewMode ?? "grid";
-    nextTick(() => {
-      isViewModeInitialized.value = true;
-    });
+useViewSettings("historyViewSettings", {
+  restore: (settings) => {
+    viewMode.value = settings.viewMode ?? "grid";
   },
-  { immediate: true },
-);
-
-watch(viewMode, async (mode) => {
-  if (!isViewModeInitialized.value) return;
-  await ipcRenderer.invoke("set-config", {
-    key: "historyViewSettings",
-    value: { viewMode: mode },
-  });
-  queryClient.invalidateQueries({ queryKey: ["config"] });
+  current: () => ({ viewMode: viewMode.value }),
 });
 
 function formatDate(dateString: string) {

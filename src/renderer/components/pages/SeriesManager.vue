@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useQueryAndParams } from "@/composables/useQueryAndParams";
+import { useViewSettings } from "@/composables/useViewSettings";
 import { useVirtualCardList } from "@/composables/useVirtualCardList";
 import { useUiStore } from "@/store/uiStore";
 import { Icon } from "@iconify/vue";
@@ -29,18 +30,9 @@ import SortMenu from "../common/SortMenu.vue";
 import ViewOptionsBar from "../common/ViewOptionsBar.vue";
 import PageHeader from "../layout/PageHeader.vue";
 import PageToolbar from "../layout/PageToolbar.vue";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { debouncedRef, debouncedWatch } from "@vueuse/core";
-import {
-  computed,
-  nextTick,
-  onActivated,
-  onDeactivated,
-  onMounted,
-  onUnmounted,
-  ref,
-  watch,
-} from "vue";
+import { useMutation, useQueryClient } from "@tanstack/vue-query";
+import { debouncedRef } from "@vueuse/core";
+import { computed, onActivated, onMounted, onUnmounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { toast } from "vue-sonner";
 import {
@@ -77,6 +69,9 @@ const viewMode = ref<"grid" | "list">("grid");
 const { schWord: searchQuery } = useQueryAndParams({
   queries: { filterType, sortBy, sortOrder },
   defaultOptions: { filterType: "all", sortBy: "name", sortOrder: "asc" },
+  // 사이드바로 돌아왔다고 정렬·검색·필터를 지우지 않는다. 초기화하면 그 기본값이
+  // 저장된 정렬까지 덮어쓴다
+  resetOnEmptyQuery: false,
 });
 
 // 정렬 메뉴에 띄울 순서
@@ -123,87 +118,22 @@ const clearAllFilters = () => {
 // 검색어 debounce 적용 (API 호출 최적화)
 const debouncedSearchQuery = debouncedRef(searchQuery, 300);
 
-// 설정 로드
-const { data: config, isSuccess: isConfigLoaded } = useQuery({
-  queryKey: ["config"],
-  queryFn: () => ipcRenderer.invoke("get-config"),
-});
-
-// 설정 초기화 완료 여부를 추적하는 플래그
-const isSettingsInitialized = ref(false);
-
-// 설정을 로드하는 공통 함수
-const loadSettings = () => {
-  if (config.value && config.value.seriesViewSettings) {
-    const settings = config.value.seriesViewSettings as {
-      sortBy: string;
-      sortOrder: "asc" | "desc";
-      viewMode: "grid" | "list";
-    };
+useViewSettings("seriesViewSettings", {
+  debounce: 1000,
+  restore: (settings) => {
     const query = route.query;
 
-    // 각 파라미터를 개별적으로 확인하여 URL 쿼리에 없는 것만 설정에서 불러옴
-    if (!query.sortBy) {
-      sortBy.value = settings.sortBy as typeof sortBy.value;
-    }
-    if (!query.sortOrder) {
-      sortOrder.value = settings.sortOrder;
-    }
-    // viewMode는 URL 쿼리에 포함되지 않으므로 항상 설정에서 불러옴
+    // 주소 쿼리에 있는 값이 우선이다
+    if (!query.sortBy) sortBy.value = settings.sortBy as typeof sortBy.value;
+    if (!query.sortOrder) sortOrder.value = settings.sortOrder;
     viewMode.value = settings.viewMode || "grid";
-
-    // 설정 적용 완료 후 다음 틱에서 플래그 설정 (이후 변경부터 저장)
-    nextTick(() => {
-      isSettingsInitialized.value = true;
-    });
-  }
-};
-
-// 설정이 로드되면 초기값 적용
-watch(
-  isConfigLoaded,
-  (loaded) => {
-    if (loaded) {
-      loadSettings();
-    }
   },
-  { immediate: true },
-);
-
-// 다른 페이지로 이동할 때 설정 저장 방지
-onDeactivated(() => {
-  isSettingsInitialized.value = false;
+  current: () => ({
+    sortBy: sortBy.value,
+    sortOrder: sortOrder.value,
+    viewMode: viewMode.value,
+  }),
 });
-
-// keep-alive로 인해 다른 페이지에서 돌아올 때 설정 다시 로드
-onActivated(() => {
-  isSettingsInitialized.value = false;
-  if (isConfigLoaded.value) {
-    loadSettings();
-  }
-});
-
-// 필터/정렬/뷰모드 변경 시 설정 저장
-debouncedWatch(
-  [sortBy, sortOrder, viewMode],
-  async () => {
-    // 설정이 초기화되기 전의 변경은 저장하지 않음
-    if (!isConfigLoaded.value || !isSettingsInitialized.value) return;
-
-    const settings = {
-      sortBy: sortBy.value,
-      sortOrder: sortOrder.value,
-      viewMode: viewMode.value,
-    };
-    await ipcRenderer.invoke("set-config", {
-      key: "seriesViewSettings",
-      value: settings,
-    });
-    // 설정 저장 후 config 쿼리 캐시 무효화하여 최신 값 반영
-    queryClient.invalidateQueries({ queryKey: ["config"] });
-  },
-  { debounce: 1000 },
-);
 
 // 다이얼로그 상태
 const showDetectionDialog = ref(false);

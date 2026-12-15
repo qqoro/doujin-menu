@@ -41,6 +41,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useKeybindings } from "@/composables/useKeybindings";
 import { useQueryAndParams } from "@/composables/useQueryAndParams";
+import {
+  useViewSettings,
+  type ViewSettings,
+} from "@/composables/useViewSettings";
 import { useFocusRestoration } from "@/composables/useScrollRestoration";
 import { useVirtualCardList } from "@/composables/useVirtualCardList";
 import { useLibraryScanStore } from "@/store/libraryScanStore";
@@ -49,10 +53,9 @@ import { useUiStore } from "@/store/uiStore";
 import { Icon } from "@iconify/vue";
 import PageHeader from "../layout/PageHeader.vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
-import { debouncedRef, debouncedWatch } from "@vueuse/core";
+import { debouncedRef } from "@vueuse/core";
 import {
   computed,
-  nextTick,
   onActivated,
   onDeactivated,
   onMounted,
@@ -192,45 +195,18 @@ const clearFilterByKey = (key: string) => {
 // 검색어 debounce 적용 (API 호출 최적화)
 const debouncedSearchQuery = debouncedRef(searchQuery, 300);
 
-const { data: config, isSuccess: isConfigLoaded } = useQuery({
-  queryKey: ["config"],
-  queryFn: () => ipcRenderer.invoke("get-config"),
-});
-
-// 태그 표시 설정
-const hideLibraryTags = computed(() => {
-  return config.value?.hideLibraryTags === true;
-});
-
-// 설정 초기화 완료 여부를 추적하는 플래그
-const isSettingsInitialized = ref(false);
-
-// 설정을 로드하는 공통 함수
-const loadSettings = () => {
-  if (config.value && config.value.libraryViewSettings) {
-    const settings = config.value.libraryViewSettings as {
-      sortBy: string;
-      sortOrder: "asc" | "desc";
-      readStatus: string;
-      viewMode: "grid" | "list";
-      searchQuery?: string;
-      libraryPath?: string;
-      isFavorite?: string;
-      offlineStatus?: "all" | "online" | "offline";
-    };
+const { config } = useViewSettings("libraryViewSettings", {
+  debounce: 1000,
+  restore: (settings) => {
     const query = route.query;
 
-    // 각 파라미터를 개별적으로 확인하여 URL 쿼리에 없는 것만 설정에서 불러옴
-    if (!query.sortBy) {
-      sortBy.value = settings.sortBy;
-    }
-    if (!query.sortOrder) {
-      sortOrder.value = settings.sortOrder;
-    }
+    // 주소 쿼리에 있는 값이 우선이다
+    if (!query.sortBy) sortBy.value = settings.sortBy;
+    if (!query.sortOrder) sortOrder.value = settings.sortOrder;
     if (!query.readStatus) {
       readStatus.value = normalizeReadStatus(settings.readStatus);
     }
-    // 검색어와 나머지 필터도 복원한다. 구버전 설정에는 없는 값이라 기본값으로 대체
+    // 구버전 설정에는 없는 값이라 기본값으로 대체
     if (!query.schWord) {
       searchQuery.value =
         settings.searchQuery ?? LIBRARY_FILTER_DEFAULTS.searchQuery;
@@ -247,26 +223,26 @@ const loadSettings = () => {
       offlineStatus.value =
         settings.offlineStatus ?? LIBRARY_FILTER_DEFAULTS.offlineStatus;
     }
-    // viewMode는 URL 쿼리에 포함되지 않으므로 항상 설정에서 불러옴
+    // viewMode는 주소에 없어 항상 설정에서 온다
     viewMode.value = settings.viewMode || "grid";
-
-    // 설정 적용 완료 후 다음 틱에서 플래그 설정 (이후 변경부터 저장)
-    nextTick(() => {
-      isSettingsInitialized.value = true;
-    });
-  }
-};
-
-// Load settings when config is loaded
-watch(
-  isConfigLoaded,
-  (loaded) => {
-    if (loaded) {
-      loadSettings();
-    }
   },
-  { immediate: true },
-);
+  current: () => ({
+    sortBy: sortBy.value,
+    sortOrder: sortOrder.value,
+    readStatus:
+      readStatus.value as ViewSettings<"libraryViewSettings">["readStatus"],
+    viewMode: viewMode.value,
+    searchQuery: searchQuery.value,
+    libraryPath: libraryPath.value,
+    isFavorite: isFavorite.value,
+    offlineStatus: offlineStatus.value,
+  }),
+});
+
+// 태그 표시 설정
+const hideLibraryTags = computed(() => {
+  return config.value?.hideLibraryTags === true;
+});
 
 /**
  * 화면에 떠 있는지. keep-alive라 다른 페이지로 가도 이 컴포넌트는 살아 있고
@@ -275,62 +251,13 @@ watch(
  */
 const isPageActive = ref(true);
 
-// 다른 페이지로 이동할 때 설정 저장 방지
 onDeactivated(() => {
-  // 다른 페이지로 이동 시 설정 저장 방지
-  isSettingsInitialized.value = false;
   isPageActive.value = false;
 });
 
-// keep-alive로 돌아왔을 때는 설정을 다시 읽지 않는다.
-//
-// 컴포넌트가 살아 있어 화면에 있는 값이 항상 최신이다. 반면 config 저장은
-// 1초 디바운스라, 조건을 바꾸고 곧바로 페이지를 뜨면 저장 전에 나가게 된다.
-// 그 상태에서 돌아올 때 config를 다시 읽으면 방금 바꾼 조건이 옛날 값으로
-// 되돌아간다. 예전에는 쿼리 없는 주소로 돌아올 때마다 상태가 초기화됐기 때문에
-// 여기서 다시 불러오는 게 필요했지만, 이제는 초기화하지 않으므로 불필요하다.
 onActivated(() => {
   isPageActive.value = true;
-  if (isConfigLoaded.value) {
-    isSettingsInitialized.value = true;
-  }
 });
-
-// Watch for filter/sort changes and save them
-debouncedWatch(
-  [
-    sortBy,
-    sortOrder,
-    readStatus,
-    viewMode,
-    searchQuery,
-    libraryPath,
-    isFavorite,
-    offlineStatus,
-  ],
-  async () => {
-    // 설정이 초기화되기 전의 변경은 저장하지 않음
-    if (!isConfigLoaded.value || !isSettingsInitialized.value) return;
-
-    const settings = {
-      sortBy: sortBy.value,
-      sortOrder: sortOrder.value,
-      readStatus: readStatus.value,
-      viewMode: viewMode.value,
-      searchQuery: searchQuery.value,
-      libraryPath: libraryPath.value,
-      isFavorite: isFavorite.value,
-      offlineStatus: offlineStatus.value,
-    };
-    await ipcRenderer.invoke("set-config", {
-      key: "libraryViewSettings",
-      value: settings,
-    });
-    // 설정 저장 후 config 쿼리 캐시 무효화하여 최신 값 반영
-    queryClient.invalidateQueries({ queryKey: ["config"] });
-  },
-  { debounce: 1000 },
-);
 
 const libraryDirectories = computed(
   () => config.value?.libraryFolders || ([] as string[]),

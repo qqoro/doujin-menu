@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
-import { useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useQuery } from "@tanstack/vue-query";
 import SmartSearchInput from "../common/SmartSearchInput.vue";
 import SortMenu from "../common/SortMenu.vue";
 import ViewOptionsBar from "../common/ViewOptionsBar.vue";
@@ -9,13 +9,13 @@ import BrowseCoverGrid from "../feature/BrowseCoverGrid.vue";
 import PageHeader from "../layout/PageHeader.vue";
 import PageToolbar from "../layout/PageToolbar.vue";
 import { useQueryAndParams } from "@/composables/useQueryAndParams";
+import { useViewSettings } from "@/composables/useViewSettings";
 import {
   getArtistsWithCount,
   getTagsWithCount,
   getSeriesWithCount,
   getCharactersWithCount,
   getGroupsWithCount,
-  ipcRenderer,
 } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -30,38 +30,15 @@ type NameCount = Omit<BrowseItem, "cover_path"> & {
 type TabKey = "artists" | "tags" | "series" | "characters" | "groups";
 
 const router = useRouter();
-const queryClient = useQueryClient();
 
 // 뷰 모드는 설정에 저장해 다음에 들어와도 유지한다
 const viewMode = ref<"grid" | "list">("list");
 
-const { data: config, isSuccess: isConfigLoaded } = useQuery({
-  queryKey: ["config"],
-  queryFn: () => ipcRenderer.invoke("get-config"),
-});
-
-// 설정에서 불러오는 최초 1회는 저장을 유발하면 안 되므로 플래그로 막는다
-const isViewModeInitialized = ref(false);
-
-watch(
-  isConfigLoaded,
-  (loaded) => {
-    if (!loaded) return;
-    viewMode.value = config.value?.browseViewSettings?.viewMode ?? "list";
-    nextTick(() => {
-      isViewModeInitialized.value = true;
-    });
+useViewSettings("browseViewSettings", {
+  restore: (settings) => {
+    viewMode.value = settings.viewMode ?? "list";
   },
-  { immediate: true },
-);
-
-watch(viewMode, async (mode) => {
-  if (!isViewModeInitialized.value) return;
-  await ipcRenderer.invoke("set-config", {
-    key: "browseViewSettings",
-    value: { viewMode: mode },
-  });
-  queryClient.invalidateQueries({ queryKey: ["config"] });
+  current: () => ({ viewMode: viewMode.value }),
 });
 
 // URL 상태 동기화
