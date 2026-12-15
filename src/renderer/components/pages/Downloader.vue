@@ -59,14 +59,7 @@ import {
 } from "@/lib/virtualList";
 import { listRowEstimate } from "@/lib/cardLayout";
 import { resolveCardStatus } from "@/lib/galleryCard";
-import {
-  clampRange,
-  collectRange,
-  RANGE_LIMIT,
-  resolveClickAction,
-  type GalleryChunk,
-  type SelectionEntry,
-} from "@/lib/gallerySelection";
+import { type GalleryChunk, type SelectionEntry } from "@/lib/gallerySelection";
 import { toggleSearchTerm } from "@/lib/searchQuery";
 import { LANGUAGE_OPTIONS, withLanguage } from "@/lib/subscriptionQuery";
 import {
@@ -462,21 +455,6 @@ const handleSelectGallery = (gallery: GalleryDto) => {
   selectedGallery.value = gallery;
 };
 
-// 다중 선택. 여러 작품을 골라 한 번에 큐에 넣는다
-const {
-  entries: selectedEntries,
-  anchor: selectionAnchor,
-  count: selectedCount,
-  isSelecting,
-  isSelected,
-  toggle: toggleSelection,
-  addMany: addToSelection,
-  remove: removeFromSelection,
-  clear: resetSelection,
-  resetAnchor,
-  ordered: orderedSelection,
-} = useGallerySelection();
-
 /** 받을 수 있는 상태인지. 보유중이거나 큐에 있는 작품은 고를 수 없다 */
 const isIdle = (galleryId: number, bookId: number | null) =>
   resolveCardStatus({
@@ -486,30 +464,6 @@ const isIdle = (galleryId: number, bookId: number | null) =>
 
 const isSelectable = (gallery: GalleryDto) =>
   isIdle(gallery.id, resolveBookId(gallery.id));
-
-/**
- * 선택이 비워질 때마다 올린다. 범위를 불러오는 사이에 검색이 바뀌면 그 응답은
- * 옛 목록의 것이라 버려야 한다.
- */
-let selectionEpoch = 0;
-const isRangeLoading = ref(false);
-
-const clearSelection = () => {
-  selectionEpoch += 1;
-  resetSelection();
-};
-
-// 고른 뒤에 상태가 바뀐 작품은 뺀다. 카드의 다운로드 버튼으로 먼저 받았거나,
-// 보유 여부 조회가 늦게 돌아와 이미 있는 책으로 밝혀진 경우다
-watch(
-  () =>
-    [...selectedEntries.value.keys()].filter(
-      (id) => !isIdle(id, resolveBookId(id)),
-    ),
-  (stale) => {
-    if (stale.length > 0) removeFromSelection(stale);
-  },
-);
 
 /** 상세 조회는 작품마다 요청이 나가므로 청크를 한꺼번에 다 열지 않는다 */
 const RANGE_CHUNK_CONCURRENCY = 2;
@@ -529,88 +483,64 @@ const loadChunks = async (chunkIndexes: number[]) => {
   return chunks;
 };
 
-/**
- * 기준 카드부터 누른 카드까지 고른다.
- *
- * 화면에 올라와 있는 것만 잡으면 안 된다. 목록은 보이는 구간만 불러오므로,
- * 스크롤바를 끌어 건너뛴 구간은 비어 있고 그 자리만 선택이 빠진 채 남는다.
- */
-const selectRange = async (target: SelectionEntry) => {
-  const anchor = selectionAnchor.value;
-  if (!anchor || isRangeLoading.value) return;
-
-  const { start, end, truncated } = clampRange(anchor.index, target.index);
-  const epoch = selectionEpoch;
-  isRangeLoading.value = true;
-  try {
-    const chunks = await loadChunks(chunksForRange(start, end, CHUNK_SIZE));
-    if (epoch !== selectionEpoch) return;
-
-    const entries = collectRange(chunks, start, end, CHUNK_SIZE);
-
-    // 차단 태그를 바꾸거나 구독 폴링이 돌면 목록이 밀려 기준 인덱스가 다른
-    // 작품을 가리킨다. 그대로 잡으면 엉뚱한 범위가 선택된다
-    const anchorStillThere = entries.some(
-      (entry) => entry.index === anchor.index && entry.gallery.id === anchor.id,
-    );
-    if (!anchorStillThere) {
-      resetAnchor();
-      if (isSelectable(target.gallery)) toggleSelection(target);
-      return;
-    }
-
-    // 범위에는 화면 밖 작품이 섞여 있어 보유 여부를 따로 묻는다
-    const ownership = await ipcRenderer.invoke(
-      "check-books-exist-by-hitomi-ids",
-      entries.map((entry) => entry.gallery.id),
-    );
-    if (epoch !== selectionEpoch) return;
-    if (!ownership.success) {
-      throw new Error(ownership.error || "보유 여부를 확인하지 못했습니다");
-    }
-
-    const ownedBookIds = ownership.data ?? {};
-    const overrides = galleryStatusStore.bookIdOverrides;
-    addToSelection(
-      entries.filter(({ gallery }) =>
-        isIdle(
-          gallery.id,
-          gallery.id in overrides
-            ? overrides[gallery.id]
-            : (ownedBookIds[gallery.id] ?? null),
-        ),
-      ),
-    );
-
-    if (truncated) {
-      toast.warning(
-        `범위 선택은 한 번에 ${RANGE_LIMIT.toLocaleString("ko-KR")}개까지입니다.`,
-      );
-    }
-  } catch (err) {
-    if (epoch !== selectionEpoch) return;
-    toast.error("범위를 불러오지 못했습니다.", {
-      description: err instanceof Error ? err.message : String(err),
-    });
-  } finally {
-    isRangeLoading.value = false;
+/** 범위에는 화면 밖 작품이 섞여 있어 보유 여부를 따로 묻는다 */
+const filterSelectable = async (entries: SelectionEntry[]) => {
+  const ownership = await ipcRenderer.invoke(
+    "check-books-exist-by-hitomi-ids",
+    entries.map((entry) => entry.gallery.id),
+  );
+  if (!ownership.success) {
+    throw new Error(ownership.error || "보유 여부를 확인하지 못했습니다");
   }
+
+  const ownedBookIds = ownership.data ?? {};
+  const overrides = galleryStatusStore.bookIdOverrides;
+  return entries.filter(({ gallery }) =>
+    isIdle(
+      gallery.id,
+      gallery.id in overrides
+        ? overrides[gallery.id]
+        : (ownedBookIds[gallery.id] ?? null),
+    ),
+  );
 };
+
+// 다중 선택. 여러 작품을 골라 한 번에 큐에 넣는다
+const {
+  entries: selectedEntries,
+  count: selectedCount,
+  isSelecting,
+  isSelected,
+  isRangeLoading,
+  click: clickSelection,
+  remove: removeFromSelection,
+  clear: clearSelection,
+  ordered: orderedSelection,
+} = useGallerySelection({
+  chunkSize: CHUNK_SIZE,
+  loadChunks,
+  isSelectable,
+  filterSelectable,
+});
+
+// 고른 뒤에 상태가 바뀐 작품은 뺀다. 카드의 다운로드 버튼으로 먼저 받았거나,
+// 보유 여부 조회가 늦게 돌아와 이미 있는 책으로 밝혀진 경우다
+watch(
+  () =>
+    [...selectedEntries.value.keys()].filter(
+      (id) => !isIdle(id, resolveBookId(id)),
+    ),
+  (stale) => {
+    if (stale.length > 0) removeFromSelection(stale);
+  },
+);
 
 const handleToggleSelect = (
   gallery: GalleryDto,
   localIndex: number,
   range: boolean,
 ) => {
-  const entry = { index: offset.value + localIndex, gallery };
-  const action = resolveClickAction({
-    range,
-    hasAnchor: selectionAnchor.value !== null,
-    selectable: isSelectable(gallery),
-  });
-
-  if (action === "toggle") toggleSelection(entry);
-  else if (action === "range") void selectRange(entry);
+  void clickSelection({ index: offset.value + localIndex, gallery }, range);
 };
 
 const isEnqueuing = ref(false);
@@ -818,6 +748,25 @@ onUnmounted(() => {
   resizeObserver?.disconnect();
 });
 
+/**
+ * 조회 대상(검색 조건·탭)이 바뀌면 좌표 상태를 첫 구간으로 되돌린다.
+ *
+ * 하나라도 빠지면 화면이 빈다. 검색 결과 12만 번째를 보다 구독 탭(300건)으로
+ * 넘어가면 visibleAbsRange가 범위를 한참 벗어나 chunksForRange가 빈 배열을
+ * 돌려준다. 예약된 위치 복원도 옛 목록의 좌표라 함께 버린다.
+ */
+const resetListPosition = () => {
+  cancelHistoryRestore?.();
+  cancelHistoryRestore = null;
+  cancelPendingScroll?.();
+  cancelPendingScroll = null;
+  currentPage.value = 0;
+  visibleAbsRange.value = null;
+  hasRenderedList.value = false;
+  clearSelection();
+  if (scrollerRef.value) scrollerRef.value.scrollTop = 0;
+};
+
 const runSearch = () => {
   // searchKey를 올리기 전이어야 새 키로 도는 첫 조회부터 새 조건을 본다
   committedSearch.value = {
@@ -825,12 +774,7 @@ const runSearch = () => {
     popularity: downloaderPopularity.value,
   };
 
-  // 검색 조건이 바뀌면 모든 위치가 달라지므로 첫 구간으로 되돌린다
-  currentPage.value = 0;
-  visibleAbsRange.value = null;
-  hasRenderedList.value = false;
-  clearSelection();
-  if (scrollerRef.value) scrollerRef.value.scrollTop = 0;
+  resetListPosition();
   searchKey.value++;
 };
 
@@ -906,8 +850,6 @@ const stepSearchHistory = (delta: number): boolean => {
   }
   runSearch();
 
-  cancelHistoryRestore?.();
-  cancelHistoryRestore = null;
   const position = target.position;
   if (position) {
     cancelHistoryRestore = runWhenReady(
@@ -932,20 +874,8 @@ const handleMouseNavigation = (event: MouseEvent) => {
   stepSearchHistory(delta);
 };
 
-/**
- * 탭을 바꾸면 좌표 상태를 되돌린다.
- *
- * 이 셋은 handleSearch에서만 초기화되는데, 탭 전환에는 그 경로가 없다.
- * 검색 결과 12만 번째를 보다 구독 탭(300건)으로 넘어가면 visibleAbsRange가
- * 범위를 한참 벗어나 chunksForRange가 빈 배열을 돌려주고, 화면이 통째로 빈다.
- */
 watch(activeTab, async (tab) => {
-  currentPage.value = 0;
-  visibleAbsRange.value = null;
-  hasRenderedList.value = false;
-  clearSelection();
-  // 스켈레톤을 거치지 않는 전환에서는 앞 탭의 스크롤 위치가 그대로 남는다
-  if (scrollerRef.value) scrollerRef.value.scrollTop = 0;
+  resetListPosition();
 
   // 옮겨 간 탭의 첫 청크가 캐시에 있으면 "목록이 생겼다"는 변화가 없어
   // hasRenderedList를 켜는 watch가 돌지 않는다. 여기서 직접 확인하지 않으면
