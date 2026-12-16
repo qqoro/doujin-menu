@@ -120,7 +120,7 @@ export type DownloadQueueStatus =
 
 export interface DownloadQueueItem {
   id: number;
-  /** 다운로드 소스. 현재는 히토미뿐입니다. */
+  /** 다운로드 소스. "hitomi" 또는 "ehentai" */
   source: string;
   /** 소스별 원본 식별자. 히토미는 갤러리 ID를 문자열로 적습니다. */
   source_key: string;
@@ -171,6 +171,55 @@ export interface GalleryDto {
   }[];
   /** 히토미가 묶어 둔 연관 작품 id. 상세는 따로 조회합니다 */
   relatedIds: number[];
+  /** 통합 모드 결과에만 붙는다. 받는 곳도 이 값을 따른다 */
+  source?: "hitomi" | "ehentai";
+  /** e-hentai 갤러리 토큰. 통합 모드 결과에만 붙는다 */
+  ehToken?: string;
+}
+
+/** 통합 모드 검색 결과 한 페이지. EX 순서(갤러리 번호 내림차순)를 그대로 따른다 */
+export interface UnifiedSearchPage {
+  items: GalleryDto[];
+  /** 다음 페이지 커서. EX만이면 EX의 next 값, hitomi를 섞으면 메인이 정한 값. 마지막이면 null */
+  nextCursor: string | null;
+  /** EX가 보여 주는 건수 문구 그대로 (예: "Found about 55,000 results.") */
+  totalText: string | null;
+}
+
+/** e-hentai 이미지 한도와 GP. 읽지 못한 값은 null */
+export interface EhLimits {
+  basis: "ip" | "account" | null;
+  restricted: boolean;
+  used: number | null;
+  max: number | null;
+  resetCost: number | null;
+  /** exchange.php의 kGP 단위 근사값 (예: "2 kGP") */
+  gpText: string | null;
+}
+
+export type EhWaitReason = "limit" | "banned";
+
+/** 다운로더 검색 소스. 둘 다 끌 수는 없다. 둘 다 켜면 두 목록을 섞는다 */
+export interface DownloaderSources {
+  hitomi: boolean;
+  ex: boolean;
+}
+
+/**
+ * 원본 이미지를 언제 받는가.
+ * free: 무료로 판정될 때만, always: GP를 써서라도 항상
+ */
+export type EhOriginalsMode = "off" | "free" | "always";
+
+/** 무료일 때만 모드에서 GP 차감을 감지해 원본을 쉬는 상태. null이면 쉬지 않는다 */
+export interface EhOriginalsPause {
+  until: number | null;
+}
+
+/** EX 쉬는 중 상태. until이 null이면 쉬지 않는다 */
+export interface EhWaitState {
+  until: number | null;
+  reason: EhWaitReason | null;
 }
 
 /** 구독 = 다운로더 검색어 문자열 하나 */
@@ -185,6 +234,10 @@ export interface Subscription {
   created_at: string;
   last_checked_at: string | null;
 }
+
+/** e-hentai 연결 확인 결과. sadPanda = 로그인은 됐지만 ExHentai 접근 권한 없음 */
+export type EhConnectionStatus =
+  "ok" | "sadPanda" | "invalidCookie" | "noCookie" | "failed";
 
 /** 사이드바 빨간 점과 구독 탭 건수 표시에 쓰는 요약 */
 export interface SubscriptionStatus {
@@ -698,7 +751,12 @@ export interface IpcChannels {
   };
   "add-to-download-queue": {
     request: {
-      /** 생략하면 String(galleryId)를 씁니다. */
+      /** 생략하면 hitomi */
+      source?: "hitomi" | "ehentai";
+      /**
+       * 생략하면 hitomi는 String(galleryId), ehentai는 검색 결과에서 기억해 둔
+       * 토큰으로 `${gid}/${token}`을 만듭니다.
+       */
       sourceKey?: string;
       galleryId?: number;
       galleryTitle: string;
@@ -775,6 +833,70 @@ export interface IpcChannels {
   "refresh-subscriptions": {
     request: void;
     response: { success: boolean; error?: string };
+  };
+
+  // e-hentai handlers (PC 전용)
+  /** 빈 문자열이면 쿠키를 지운다 */
+  "set-ehentai-cookie": {
+    request: string;
+    response: { success: boolean; error?: string };
+  };
+  "get-ehentai-status": {
+    request: void;
+    response: { success: boolean; data?: { hasCookie: boolean } };
+  };
+  "check-ehentai-connection": {
+    request: void;
+    response: { success: boolean; data?: EhConnectionStatus; error?: string };
+  };
+  "get-ehentai-limits": {
+    request: void;
+    response: { success: boolean; data?: EhLimits; error?: string };
+  };
+  "get-ehentai-wait": {
+    request: void;
+    response: { success: boolean; data?: EhWaitState; error?: string };
+  };
+  /** 쉬는 중을 풀고 큐를 바로 다시 돌린다 */
+  "resume-ehentai-now": {
+    request: void;
+    response: { success: boolean; error?: string };
+  };
+  "get-ehentai-originals-pause": {
+    request: void;
+    response: { success: boolean; data?: EhOriginalsPause; error?: string };
+  };
+  "resume-ehentai-originals-now": {
+    request: void;
+    response: { success: boolean; error?: string };
+  };
+  /**
+   * 통합 모드 검색. language는 다운로더 언어 필터 값("all"이면 붙이지 않음).
+   * cursor가 있으면 seek는 무시한다. seek는 "YYYY-MM-DD" 같은 EX 날짜 이동 값
+   */
+  "search-unified": {
+    request: {
+      query: string;
+      language: string;
+      cursor?: string | null;
+      seek?: string | null;
+      /** hitomi 검색 결과도 섞는다. 꺼져 있으면 EX 목록 그대로다 */
+      includeHitomi?: boolean;
+    };
+    response: { success: boolean; data?: UnifiedSearchPage; error?: string };
+  };
+  /**
+   * EX 바로보기용 토큰. 새 창이나 재시작 뒤의 뷰어도 페이지를 풀 수 있게
+   * 메인 프로세스에 알려 둔다
+   */
+  "register-ehentai-token": {
+    request: { gid: number; token: string };
+    response: { success: boolean; error?: string };
+  };
+  /** EX 바로보기 뷰어의 작품 정보. 토큰도 함께 기억한다 */
+  "get-ehentai-gallery": {
+    request: { gid: number; token: string };
+    response: { success: boolean; data?: GalleryDto; error?: string };
   };
 
   // Series Collection handlers
@@ -1172,6 +1294,8 @@ export interface IpcListenChannels {
   "subscriptions-updated": void;
   // 토스트용. broadcast가 아니라 메인 창에만 보낸다 — 뷰어 창에도 뜨면 안 된다
   "subscription-new-found": { subscriptionCount: number; newCount: number };
+  "ehentai-wait-changed": EhWaitState;
+  "ehentai-originals-pause-changed": EhOriginalsPause;
 }
 
 // 페이로드가 없는 채널은 리스너도 event만 받는다.

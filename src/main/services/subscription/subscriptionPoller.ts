@@ -10,6 +10,7 @@ import db from "../../db/index.js";
 import { store as configStore } from "../../handlers/configHandler.js";
 import { fetchTagIds } from "../hitomi/tags.js";
 import { broadcast, broadcastWeb, sendTo } from "../../utils/broadcast.js";
+import { collectExOnly, type ExSubscriptionSource } from "./exStep.js";
 import { buildFeed, countNew, intersect, maxId } from "./feed.js";
 import { parseSubscriptionQuery } from "./query.js";
 
@@ -52,6 +53,22 @@ let cycleInFlight: Promise<void> | null = null;
 let timer: NodeJS.Timeout | null = null;
 let toastTarget: WebContents | null = null;
 
+/** EX 검색. 앱이 시작할 때 연결한다. 없으면 히토미만 본다 */
+let exSource: ExSubscriptionSource | null = null;
+
+/**
+ * 구독별로 이번 세션에 모은 EX 전용 gid. EX 검색은 매 사이클 앞쪽 몇 페이지만 보므로,
+ * 다음 사이클에 1페이지 밖으로 밀려난 작품이 피드에서 사라지지 않게 메모리에 남긴다.
+ * DB에는 두지 않는다
+ */
+let exHits = new Map<number, { query: string; ids: Set<number> }>();
+
+export const setExSubscriptionSource = (
+  source: ExSubscriptionSource | null,
+): void => {
+  exSource = source;
+};
+
 /** 토스트를 받을 창. 뷰어 창에 알림이 겹치지 않도록 메인 창만 지정한다 */
 export const setToastTarget = (webContents: WebContents | null): void => {
   toastTarget = webContents;
@@ -69,6 +86,8 @@ export const __resetSubscriptionState = (): void => {
   if (timer) clearInterval(timer);
   timer = null;
   toastTarget = null;
+  exSource = null;
+  exHits = new Map();
 };
 
 const tagKey = (tag: Tag): string => `${tag.type}:${tag.name}`;
@@ -91,12 +110,12 @@ const resolveTag = async (
   return ids;
 };
 
-/** 구독 하나를 확인한다. 실패하면 던진다 */
-const checkSubscription = async (
+/** 히토미 쪽 id 집합. 실패하면 던진다 */
+const fetchHitomiIds = async (
   row: SubscriptionRow,
   blacklist: string[],
   cache: Map<string, number[]>,
-): Promise<SubscriptionState> => {
+): Promise<number[]> => {
   const { positive, negative } = parseSubscriptionQuery(row.query, blacklist);
 
   if (positive.length === 0) {
@@ -113,8 +132,60 @@ const checkSubscription = async (
     negativeSets.push(await resolveTag(tag, cache));
   }
 
-  const ids = intersect(positiveSets, negativeSets);
+  return intersect(positiveSets, negativeSets);
+};
+
+/**
+ * EX 쪽에서 이번 세션에 모은 EX 전용 id. EX를 못 쓰는 동안은 모아 둔 것을 그대로 쓰고,
+ * 실패는 error로 돌려준다(히토미 쪽 결과는 그대로 살린다)
+ */
+const collectExIds = async (
+  row: SubscriptionRow,
+  hitomiIds: number[],
+  blacklist: string[],
+): Promise<{ ids: number[]; error?: string }> => {
+  let entry = exHits.get(row.id);
+  // 검색어가 바뀐 구독은 예전 검색어로 모은 것을 버린다
+  if (!entry || entry.query !== row.query) {
+    entry = { query: row.query, ids: new Set() };
+    exHits.set(row.id, entry);
+  }
+
+  const hitomiSet = new Set(hitomiIds);
+  let error: string | undefined;
+  if (exSource?.isAvailable()) {
+    try {
+      const found = await collectExOnly({
+        query: row.query,
+        lastSeenId: row.last_seen_id,
+        hitomiIds: hitomiSet,
+        blacklist,
+        source: exSource,
+      });
+      for (const dto of found) entry.ids.add(dto.id);
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : String(caught);
+    }
+  }
+
+  // EX에만 있던 작품이 나중에 히토미에 올라오면 히토미 쪽으로 넘긴다
+  for (const id of entry.ids) {
+    if (hitomiSet.has(id)) entry.ids.delete(id);
+  }
+  return { ids: [...entry.ids], error };
+};
+
+/** 구독 하나를 확인한다. 히토미 쪽이 실패하면 던진다 */
+const checkSubscription = async (
+  row: SubscriptionRow,
+  blacklist: string[],
+  cache: Map<string, number[]>,
+): Promise<SubscriptionState> => {
+  const hitomiIds = await fetchHitomiIds(row, blacklist, cache);
+  const ex = await collectExIds(row, hitomiIds, blacklist);
+  const ids = ex.ids.length > 0 ? hitomiIds.concat(ex.ids) : hitomiIds;
   const max = maxId(ids);
+  const error = ex.error ? `ExHentai: ${ex.error}` : undefined;
 
   // 기준선이 없으면 지금 값으로 잡고 이번 회차는 신작으로 치지 않는다.
   // 0으로 두면 그 작가의 전작이 전부 신작이 되어 빨간 점이 켜진다
@@ -122,10 +193,15 @@ const checkSubscription = async (
     await db("Subscription")
       .where("id", row.id)
       .update({ last_seen_id: max ?? 0 });
-    return { ids, maxId: max, newCount: 0 };
+    return { ids, maxId: max, newCount: 0, error };
   }
 
-  return { ids, maxId: max, newCount: countNew(ids, row.last_seen_id) };
+  return {
+    ids,
+    maxId: max,
+    newCount: countNew(ids, row.last_seen_id),
+    error,
+  };
 };
 
 const doCycle = async (silent: boolean): Promise<void> => {

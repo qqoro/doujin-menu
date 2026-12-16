@@ -1,6 +1,10 @@
 import * as api from "@/api";
 import { resolveCardStatus } from "@/lib/galleryCard";
-import { galleryViewerPath } from "@/lib/remotePage";
+import { ehGalleryViewerPath, galleryViewerPath } from "@/lib/remotePage";
+import {
+  isExOnly as isExOnlyGallery,
+  toQueueRequest,
+} from "@/lib/unifiedSearch";
 import { useDownloadQueueStore } from "@/store/downloadQueueStore";
 import type { GalleryDto } from "@/../types/ipc";
 import { computed, toRaw } from "vue";
@@ -61,10 +65,33 @@ export function useGalleryCard(
     }
   };
 
+  /** hitomi에 없는 작품. 페이지 미리보기·연관 작품 같은 hitomi 전용 기능이 없다 */
+  const isExOnly = computed(() => isExOnlyGallery(props.gallery));
+
+  /** 바로보기를 막을 때의 안내. 막지 않으면 undefined */
+  const readNowBlockedReason = computed(() =>
+    isExOnly.value && !props.gallery.ehToken
+      ? "ExHentai 작품 정보를 다시 불러와 주세요"
+      : undefined,
+  );
+
+  /** EX 작품은 토큰을 먼저 메인 프로세스에 알린다. 실패해도 뷰어가 주소의 토큰으로 다시 알린다 */
+  const readNowPath = async (): Promise<string | null> => {
+    const { id, ehToken } = props.gallery;
+    if (!isExOnly.value) return galleryViewerPath(id);
+    if (!ehToken) return null;
+    await api.ipcRenderer
+      .invoke("register-ehentai-token", { gid: id, token: ehToken })
+      .catch(() => undefined);
+    return ehGalleryViewerPath(id, ehToken);
+  };
+
   // 받지 않고 뷰어로 바로 보기 (Ctrl/Cmd 클릭 시 새 창)
-  const handleReadNow = (event: MouseEvent) => {
-    const path = galleryViewerPath(props.gallery.id);
-    if (event.ctrlKey || event.metaKey) {
+  const handleReadNow = async (event: MouseEvent) => {
+    const newWindow = event.ctrlKey || event.metaKey;
+    const path = await readNowPath();
+    if (!path) return;
+    if (newWindow) {
       api.openNewWindow(path);
     } else {
       router.push(path);
@@ -79,13 +106,9 @@ export function useGalleryCard(
     }
 
     try {
-      await downloadQueueStore.addToQueue({
-        galleryId: props.gallery.id,
-        galleryTitle: props.gallery.title.display,
-        galleryArtist: props.gallery.artists?.[0],
-        thumbnailUrl: props.gallery.thumbnailUrl,
-        downloadPath: downloadPath.value,
-      });
+      await downloadQueueStore.addToQueue(
+        toQueueRequest(props.gallery, downloadPath.value),
+      );
       toast.success("다운로드 큐에 추가되었습니다.", {
         description: props.gallery.title.display,
       });
@@ -151,6 +174,8 @@ export function useGalleryCard(
     isDownloading,
     isDownloadCompleted,
     isDownloadFailed,
+    isExOnly,
+    readNowBlockedReason,
     handleOpenBook,
     handleReadNow,
     handleDownload,

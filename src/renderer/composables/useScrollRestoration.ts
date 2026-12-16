@@ -101,9 +101,13 @@ export function useIndexScrollRestoration(options: {
   ready: () => boolean;
   /** 실제 복원 */
   restore: (saved: IndexPosition) => void;
+  /** 한 화면에 목록이 둘 이상일 때 서로의 저장값을 덮지 않게 붙이는 이름 */
+  key?: string;
 }) {
   const route = useRoute();
-  const routeName = route.name as string;
+  const routeName = options.key
+    ? `${route.name as string}:${options.key}`
+    : (route.name as string);
 
   let cancel: (() => void) | null = null;
 

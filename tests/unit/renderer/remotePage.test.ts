@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  ehGalleryViewerPath,
+  ehRemotePageUrls,
   galleryViewerPath,
   pagesToPreload,
   remotePageUrl,
@@ -38,6 +40,24 @@ describe("remotePageUrls", () => {
 describe("galleryViewerPath", () => {
   it("책 뷰어 경로와 겹치지 않는 자리에 둔다", () => {
     expect(galleryViewerPath(123456)).toBe("/viewer/hitomi/123456");
+  });
+});
+
+describe("ehRemotePageUrls", () => {
+  it("EX 갤러리는 ehentai 호스트로, 휴대폰에서는 서버 경로로 만든다", () => {
+    expect(ehRemotePageUrls(77, 2, false)).toEqual([
+      "doujin-menu://ehentai/77/0",
+      "doujin-menu://ehentai/77/1",
+    ]);
+    expect(ehRemotePageUrls(77, 1, true)).toEqual(["/media/page/ehentai/77/0"]);
+  });
+});
+
+describe("ehGalleryViewerPath", () => {
+  it("토큰을 쿼리에 싣는다", () => {
+    expect(ehGalleryViewerPath(77, "0123456789")).toBe(
+      "/viewer/ehentai/77?token=0123456789",
+    );
   });
 });
 

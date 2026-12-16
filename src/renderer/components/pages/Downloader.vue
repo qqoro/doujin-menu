@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -37,6 +38,10 @@ import {
   useIndexScrollRestoration,
 } from "@/composables/useScrollRestoration";
 import { useSearchPersistence } from "@/composables/useSearchPersistence";
+import {
+  UNIFIED_SEARCH_KEY,
+  useUnifiedSearch,
+} from "@/composables/useUnifiedSearch";
 import { useZoomWheel } from "@/composables/useZoomWheel";
 import {
   CHUNK_SIZE,
@@ -45,7 +50,10 @@ import {
   getOffset,
   getPageCount,
   getShownCount,
+  GRID_GAP,
+  GRID_PADDING,
   locateNth,
+  MIN_CARD_WIDTH,
   visibleRange,
 } from "@/lib/downloaderVirtual";
 import {
@@ -63,13 +71,26 @@ import { type GalleryChunk, type SelectionEntry } from "@/lib/gallerySelection";
 import { toggleSearchTerm } from "@/lib/searchQuery";
 import { LANGUAGE_OPTIONS, withLanguage } from "@/lib/subscriptionQuery";
 import {
+  isExOnly,
+  isSeekDate,
+  parseSources,
+  sameSources,
+  sourcesLabel,
+  toggleSource,
+  toQueueRequest,
+  type DownloaderSources,
+} from "@/lib/unifiedSearch";
+import {
   canStepSearch,
   pushSearch,
   stepSearch,
   withPosition,
   type SearchHistoryEntry,
 } from "@/lib/searchHistory";
-import { useDownloaderSessionStore } from "@/store/downloaderSessionStore";
+import {
+  useDownloaderSessionStore,
+  type DownloaderPopularity,
+} from "@/store/downloaderSessionStore";
 import { useDownloadQueueStore } from "@/store/downloadQueueStore";
 import { useGalleryStatusStore } from "@/store/galleryStatusStore";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
@@ -104,6 +125,7 @@ import GallerySelectionBar from "../feature/downloader/GallerySelectionBar.vue";
 import GalleryThumbnailCard from "../feature/downloader/GalleryThumbnailCard.vue";
 import PageHeader from "../layout/PageHeader.vue";
 import SubscriptionToolbar from "../feature/downloader/SubscriptionToolbar.vue";
+import UnifiedResults from "../feature/downloader/UnifiedResults.vue";
 
 const uiStore = useUiStore();
 const router = useRouter();
@@ -191,9 +213,14 @@ const downloadQueueStore = useDownloadQueueStore();
 const subscriptionStore = useSubscriptionStore();
 
 // 조회 중인 탭·검색 조건은 뷰어에 다녀와도 남도록 스토어가 들고 있다
-const { activeTab, searchKey, committedSearch, searchHistory } = storeToRefs(
-  useDownloaderSessionStore(),
-);
+const {
+  activeTab,
+  searchKey,
+  committedSearch,
+  searchHistory,
+  sources,
+  unifiedSearch,
+} = storeToRefs(useDownloaderSessionStore());
 const blacklistTags = ref<string[]>([]);
 
 // 미리보기 다이얼로그 관련 상태
@@ -204,6 +231,24 @@ const selectedGallery = ref<GalleryDto>();
 const currentPage = ref(0);
 
 const isSubscriptionTab = computed(() => activeTab.value === "subscription");
+
+/**
+ * 검색 탭이 EX 목록(EX만, 또는 hitomi와 섞은 목록)을 쓰는지. hitomi만 켜면
+ * hitomi 목록이다. 구독 탭은 소스와 무관하게 hitomi 목록을 쓴다.
+ */
+const isUnified = computed(() => sources.value.ex && !isSubscriptionTab.value);
+
+// 목록은 UnifiedResults가 따로 부른다. 쿼리 키가 같아 요청은 한 번이다
+const {
+  items: unifiedItems,
+  totalLabel: unifiedTotalLabel,
+  isSearched: isUnifiedSearched,
+} = useUnifiedSearch();
+
+const unifiedResultsRef = ref<InstanceType<typeof UnifiedResults> | null>(null);
+
+/** EX가 켜졌을 때의 날짜 이동 입력값 (YYYY-MM-DD) */
+const seekDate = ref("");
 
 /** 구독 피드 재조회 트리거. 폴링 결과가 오거나 수동 새로고침을 하면 올린다 */
 const subscriptionKey = ref(1);
@@ -232,10 +277,19 @@ const finalSearchQuery = computed(() =>
  * 입력값이 아직 조회에 반영되지 않은 상태. 다른 화면은 고치는 즉시 걸러지는데
  * 여기만 검색 버튼을 눌러야 해서 버튼으로 알린다.
  */
-const hasPendingSearch = computed(
+const hasPendingSearch = computed(() =>
+  isUnified.value
+    ? hasPendingUnifiedSearch.value
+    : finalSearchQuery.value !== committedSearch.value.query ||
+      downloaderPopularity.value !== committedSearch.value.popularity,
+);
+
+const hasPendingUnifiedSearch = computed(
   () =>
-    finalSearchQuery.value !== committedSearch.value.query ||
-    downloaderPopularity.value !== committedSearch.value.popularity,
+    unifiedSearch.value.key === 0 ||
+    searchQuery.value !== unifiedSearch.value.query ||
+    downloaderLanguage.value !== unifiedSearch.value.language ||
+    sources.value.hitomi !== unifiedSearch.value.includeHitomi,
 );
 
 // 스크롤 영역 높이를 잡으려면 청크가 오기 전에 total이 필요해 ID 1건만 먼저
@@ -555,13 +609,9 @@ const downloadSelected = async () => {
   isEnqueuing.value = true;
   try {
     const { added, failed } = await downloadQueueStore.addManyToQueue(
-      orderedSelection().map((gallery) => ({
-        galleryId: gallery.id,
-        galleryTitle: gallery.title.display,
-        galleryArtist: gallery.artists?.[0],
-        thumbnailUrl: gallery.thumbnailUrl,
-        downloadPath: downloadPath.value,
-      })),
+      orderedSelection().map((gallery) =>
+        toQueueRequest(gallery, downloadPath.value),
+      ),
     );
     clearSelection();
 
@@ -603,6 +653,11 @@ useKeybindings(
     },
     "downloader:clear-selection": () => {
       // 고른 게 없으면 넘겨서 레이아웃의 창 최소화가 걸리게 한다
+      if (isUnified.value) {
+        if (!unifiedResultsRef.value?.isSelecting) return false;
+        unifiedResultsRef.value.clearSelection();
+        return;
+      }
       if (!isSelecting.value) return false;
       clearSelection();
     },
@@ -616,6 +671,17 @@ useKeybindings(
  * 설정을 다시 읽는다. 이 화면은 keep-alive라 onMounted가 한 번만 돌아서, 설정
  * 화면에서 차단 태그를 바꾸고 돌아온 경우를 onActivated에서 받는다.
  */
+let blacklistLoaded = false;
+
+/**
+ * 통합 결과를 첫 페이지부터 다시 받는다. invalidate는 불러 둔 페이지 수만큼
+ * EX에 다시 요청하므로 reset을 쓴다.
+ */
+const resetUnifiedResults = () => {
+  if (unifiedSearch.value.key === 0) return;
+  void queryClient.resetQueries({ queryKey: [UNIFIED_SEARCH_KEY] });
+};
+
 const loadDownloaderConfig = async () => {
   const config = await ipcRenderer.invoke("get-config");
 
@@ -633,11 +699,16 @@ const loadDownloaderConfig = async () => {
     downloaderPopularity.value = config.downloaderPopularity as
       "" | "day" | "week" | "month" | "year";
   }
+  sources.value = parseSources(config.downloaderSources);
 
   const next = (config.downloaderBlacklistTags as string[]) || [];
   const changed = next.join(",") !== blacklistTags.value.join(",");
   blacklistTags.value = next;
 
+  // 첫 읽기는 빈 배열과 비교하는 것이라 바뀐 게 아니다. 뷰어에서 돌아와
+  // 다시 마운트될 때 불러 둔 통합 결과를 버리지 않게 거른다
+  if (changed && blacklistLoaded) resetUnifiedResults();
+  blacklistLoaded = true;
   if (changed && isSourceReady.value) {
     queryClient.invalidateQueries({ queryKey: ["gallery-meta"] });
     queryClient.invalidateQueries({ queryKey: ["gallery-chunk"] });
@@ -701,9 +772,45 @@ const saveBlacklistTags = async (tags: string[]) => {
     queryClient.invalidateQueries({ queryKey: ["gallery-meta"] });
     queryClient.invalidateQueries({ queryKey: ["gallery-chunk"] });
   }
+  resetUnifiedResults();
   // 구독 피드는 메인이 들고 있어 무효화만으로는 안 바뀐다
   if (isSubscriptionTab.value) void refreshSubscriptionFeed();
 };
+
+/** 차단 태그 편집 창. 필터 메뉴의 항목으로 열고 필터 버튼 아래에 뜬다 */
+const isBlacklistOpen = ref(false);
+let openBlacklistOnMenuClose = false;
+
+const requestBlacklistEditor = () => {
+  openBlacklistOnMenuClose = true;
+};
+
+/**
+ * 메뉴가 다 닫힌 뒤에 편집 창을 연다. 메뉴는 닫히면서 필터 버튼으로 포커스를
+ * 돌려주는데, 그 전에 열면 편집 창이 바깥으로 포커스가 나갔다고 보고 바로 닫힌다.
+ */
+const handleFilterMenuCloseFocus = (event: Event) => {
+  if (!openBlacklistOnMenuClose) return;
+  openBlacklistOnMenuClose = false;
+  event.preventDefault();
+  isBlacklistOpen.value = true;
+};
+
+/** 결과를 좁히는 필터(차단 태그, 인기 범위)가 걸려 있으면 필터 버튼에 점을 단다 */
+const hasNarrowingFilter = computed(
+  () =>
+    blacklistTags.value.length > 0 ||
+    (!isSubscriptionTab.value &&
+      !isUnified.value &&
+      downloaderPopularity.value !== ""),
+);
+
+/** 요약 줄에 결과 건수를 적을 수 있는지 */
+const hasResultCount = computed(() =>
+  isUnified.value
+    ? isUnifiedSearched.value && unifiedItems.value.length > 0
+    : totalCount.value > 0,
+);
 
 // 인기 필터는 전세계 인기 목록과의 교집합이라, 언어를 함께 걸면
 // 결과가 거의 없을 수 있습니다. 그 상황을 사용자에게 알려줍니다.
@@ -713,6 +820,7 @@ const showPopularityHint = computed(
     downloaderLanguage.value !== "all" &&
     // 구독에는 인기순을 저장하지 않으므로 구독 탭에서는 뜨면 안 된다
     !isSubscriptionTab.value &&
+    !isUnified.value &&
     searchKey.value > 0 &&
     !isLoading.value &&
     totalCount.value < 10,
@@ -787,18 +895,104 @@ const captureListPosition = (): SearchHistoryEntry["position"] => {
   };
 };
 
-const handleSearch = () => {
+/**
+ * EX 조회 키. 기록이 들고 있는 키와 겹치지 않게 지금까지 쓴 가장 큰 값 다음을 쓴다.
+ * 기록으로 돌아가면 그 기록의 키를 다시 쓰므로 지금 키가 가장 크다는 보장이 없다
+ */
+const nextUnifiedKey = () =>
+  Math.max(
+    unifiedSearch.value.key,
+    ...searchHistory.value.entries.map((entry) => entry.unifiedKey ?? 0),
+  ) + 1;
+
+/** EX가 켜졌을 때의 검색 */
+const runUnifiedSearch = (seek: string | null, key: number) => {
+  unifiedSearch.value = {
+    key,
+    query: searchQuery.value,
+    language: downloaderLanguage.value,
+    seek,
+    includeHitomi: sources.value.hitomi,
+  };
+};
+
+/** 지금 보고 있는 목록(hitomi 또는 EX)의 위치 */
+const captureCurrentPosition = (): SearchHistoryEntry["position"] => {
+  if (!isUnified.value) return captureListPosition();
+  const index = unifiedResultsRef.value?.capturePosition() ?? null;
+  return index === null ? null : { page: 0, index };
+};
+
+/** 떠나는 검색의 위치를 기록에 남긴다. 소스를 바꾸기 전에 불러야 맞는 목록을 읽는다 */
+const rememberPosition = () => {
   searchHistory.value = withPosition(
     searchHistory.value,
-    captureListPosition(),
+    captureCurrentPosition(),
   );
-  runSearch();
+};
+
+/** 지금 조건으로 검색하고 기록에 쌓는다 */
+const commitSearch = (seek: string | null) => {
+  let unifiedKey: number | null = null;
+  if (isUnified.value) {
+    unifiedKey = nextUnifiedKey();
+    runUnifiedSearch(seek, unifiedKey);
+  } else {
+    runSearch();
+  }
   searchHistory.value = pushSearch(searchHistory.value, {
     query: searchQuery.value,
     language: downloaderLanguage.value,
     popularity: downloaderPopularity.value,
+    sources: { ...sources.value },
+    seek: isUnified.value ? seek : null,
+    unifiedKey,
     position: null,
   });
+};
+
+const handleSeek = () => {
+  if (!isSeekDate(seekDate.value)) return;
+  rememberPosition();
+  commitSearch(seekDate.value);
+};
+
+const handleSearch = () => {
+  rememberPosition();
+  commitSearch(null);
+};
+
+const saveSources = (next: DownloaderSources) => {
+  sources.value = { ...next };
+  void ipcRenderer.invoke("set-config", {
+    key: "downloaderSources",
+    value: { ...next },
+  });
+};
+
+const savePopularity = (value: DownloaderPopularity) => {
+  downloaderPopularity.value = value;
+  void ipcRenderer.invoke("set-config", {
+    key: "downloaderPopularity",
+    value,
+  });
+};
+
+/** 소스 드롭다운. 이미 검색한 상태면 바뀐 소스로 바로 다시 검색한다 */
+const handleSourceToggle = (key: keyof DownloaderSources) => {
+  const next = toggleSource(sources.value, key);
+  if (sameSources(next, sources.value)) return;
+
+  const searched = searchKey.value > 0 || unifiedSearch.value.key > 0;
+  rememberPosition();
+  saveSources(next);
+  if (next.ex && downloaderPopularity.value !== "") {
+    savePopularity("");
+    toast.info(
+      "ExHentai가 켜지면 인기 범위를 쓸 수 없어 전체 작품으로 바꿨습니다.",
+    );
+  }
+  if (searched) commitSearch(null);
 };
 
 /** 카드의 작가·태그 클릭. 구독 피드에서 눌렀으면 검색 탭으로 넘어가 검색한다 */
@@ -824,7 +1018,7 @@ let cancelHistoryRestore: (() => void) | null = null;
 const stepSearchHistory = (delta: number): boolean => {
   if (isSubscriptionTab.value) return false;
   const moved = stepSearch(
-    withPosition(searchHistory.value, captureListPosition()),
+    withPosition(searchHistory.value, captureCurrentPosition()),
     delta,
   );
   if (!moved) return false;
@@ -832,8 +1026,8 @@ const stepSearchHistory = (delta: number): boolean => {
   const target = moved.entries[moved.index];
   searchHistory.value = moved;
   searchQuery.value = target.query;
-  // 언어·인기 범위는 필터 메뉴에서 바꾼 것과 같게 설정에도 남긴다. 화면에
-  // 돌아올 때 설정을 다시 읽으므로, 남기지 않으면 필터 메뉴만 옛 값으로 돌아간다
+  // 언어·인기 범위·소스는 메뉴에서 바꾼 것과 같게 설정에도 남긴다. 화면에
+  // 돌아올 때 설정을 다시 읽으므로, 남기지 않으면 메뉴만 옛 값으로 돌아간다
   if (target.language !== downloaderLanguage.value) {
     downloaderLanguage.value = target.language;
     void ipcRenderer.invoke("set-config", {
@@ -842,12 +1036,21 @@ const stepSearchHistory = (delta: number): boolean => {
     });
   }
   if (target.popularity !== downloaderPopularity.value) {
-    downloaderPopularity.value = target.popularity;
-    void ipcRenderer.invoke("set-config", {
-      key: "downloaderPopularity",
-      value: target.popularity,
-    });
+    savePopularity(target.popularity);
   }
+  if (!sameSources(target.sources, sources.value)) saveSources(target.sources);
+
+  if (target.sources.ex) {
+    seekDate.value = target.seek ?? "";
+    runUnifiedSearch(target.seek, target.unifiedKey ?? nextUnifiedKey());
+    const index = target.position?.index;
+    // hitomi 목록에서 넘어오면 EX 목록이 이번 틱에 처음 그려진다
+    if (index) {
+      void nextTick(() => unifiedResultsRef.value?.restorePosition(index));
+    }
+    return true;
+  }
+
   runSearch();
 
   const position = target.position;
@@ -908,10 +1111,6 @@ watch(activeTab, async (tab) => {
 // getBoundingClientRect도 1/z만큼 어긋난다.
 const scrollerRef = ref<HTMLElement | null>(null);
 const scrollerWidth = ref(0);
-
-const GRID_PADDING = 8; // 스크롤러의 p-2
-const GRID_GAP = 16; // gap-4
-const MIN_CARD_WIDTH = 200;
 
 const gridMetrics = computed(() =>
   computeGridMetrics(
@@ -1219,21 +1418,18 @@ const handleLanguageChange = async (lang: AcceptableValue) => {
   // 검색어가 비어 있어도(= 전체 목록) 언어가 바뀌면 결과가 달라집니다.
   // 구독 탭에서는 건너뜁니다. handleSearch가 두 탭이 공유하는 좌표 상태를
   // 되돌려 보고 있던 피드 위치가 날아갑니다
-  if (searchKey.value > 0 && !isSubscriptionTab.value) {
-    handleSearch();
-  }
+  const searched = isUnified.value
+    ? unifiedSearch.value.key > 0
+    : searchKey.value > 0;
+  if (searched && !isSubscriptionTab.value) handleSearch();
 };
 
-const handlePopularityChange = async (value: AcceptableValue) => {
+const handlePopularityChange = (value: AcceptableValue) => {
   if (value === undefined || value === null) return;
   // 센티넬을 저장·조회용 빈 문자열로 되돌립니다
-  const next = (value === POPULARITY_ALL ? "" : value) as
-    "" | "day" | "week" | "month" | "year";
-  downloaderPopularity.value = next;
-  await ipcRenderer.invoke("set-config", {
-    key: "downloaderPopularity",
-    value: next,
-  });
+  savePopularity(
+    (value === POPULARITY_ALL ? "" : value) as DownloaderPopularity,
+  );
   // 언어 변경과 동일하게 즉시 재검색합니다
   if (searchKey.value > 0) {
     handleSearch();
@@ -1262,8 +1458,11 @@ const showPageBanner = computed(() => pageCount.value > 1);
 // 스크롤 복원. 픽셀 오프셋은 못 쓴다 — 열 수가 창 너비와 줌의 함수라 다른
 // 화면에 있는 동안 리사이즈하면 같은 픽셀이 다른 항목을 가리킨다. 구간 번호와
 // 첫 보이는 항목 인덱스를 저장하고 scrollToIndex로 되돌린다.
+// 통합 모드 동안 hitomi 목록은 숨어 있어 읽은 위치가 의미 없다. 그 사이는
+// UnifiedResults가 자기 위치를 따로 저장한다
 useIndexScrollRestoration({
   capture: () => {
+    if (isUnified.value) return null;
     const range = getActiveVirtualizer()?.range;
     if (!range) return null;
     return {
@@ -1274,7 +1473,10 @@ useIndexScrollRestoration({
   // 스켈레톤이 떠 있는 동안은 스크롤러 높이가 한 화면 남짓이라, 그때 옮기면
   // 목표가 그 높이로 잘린 채 목록이 그려진다
   ready: () =>
-    Boolean(getActiveVirtualizer()) && shownCount.value > 0 && !isLoading.value,
+    !isUnified.value &&
+    Boolean(getActiveVirtualizer()) &&
+    shownCount.value > 0 &&
+    !isLoading.value,
   restore: (saved) => {
     currentPage.value = clampPage(saved.page, totalCount.value);
     scrollToIndexWhenReady(saved.index);
@@ -1355,6 +1557,23 @@ useSearchPersistence(searchQuery, "downloader-search-query");
               </li>
               <li>여러 검색어를 공백으로 구분하여 조합할 수 있습니다.</li>
             </ul>
+            <h3 class="text-foreground text-base font-semibold">검색 소스</h3>
+            <ul class="list-inside list-disc">
+              <li>
+                필터 메뉴의 소스에서 hitomi와 ExHentai를 각각 켜고 끕니다. 둘 다
+                켜면 두 곳을 모두 검색해 하나의 최신순 목록으로 합칩니다. 아래로
+                내리면 계속 불러옵니다.
+              </li>
+              <li>
+                ExHentai가 켜져 있으면 인기 범위는 쓸 수 없고, N번째로 이동 대신
+                날짜로 이동합니다.
+              </li>
+              <li>
+                <code>ExHentai</code> 표시는 hitomi에 없어 ExHentai에서 받는
+                작품입니다. 설정에 ExHentai 쿠키가 있어야 쓸 수 있습니다.
+              </li>
+              <li>hitomi에도 있는 작품은 표시 없이 hitomi에서 받습니다.</li>
+            </ul>
             <h3 class="text-foreground text-base font-semibold">
               다운로드 관리
             </h3>
@@ -1389,8 +1608,8 @@ useSearchPersistence(searchQuery, "downloader-search-query");
             <h3 class="text-foreground text-base font-semibold">차단 태그</h3>
             <ul class="list-inside list-disc">
               <li>
-                검색 버튼 옆의 <code>차단 태그</code> 버튼을 눌러 그 자리에서
-                등록·해제할 수 있습니다.
+                <code>필터</code> 메뉴의 <code>차단 태그</code>를 눌러 그
+                자리에서 등록·해제할 수 있습니다.
               </li>
               <li>
                 타입을 생략하면 <code>tag:</code>로 봅니다. (예:
@@ -1485,30 +1704,33 @@ useSearchPersistence(searchQuery, "downloader-search-query");
           @changed="subscriptionKey++"
           @refresh="refreshSubscriptionFeed"
         />
-        <div v-else class="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            class="shrink-0"
-            :disabled="!canSearchBack"
-            title="이전 검색 (Alt+←)"
-            @click="stepSearchHistory(-1)"
-          >
-            <Icon icon="solar:arrow-left-linear" class="h-5 w-5" />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            class="shrink-0"
-            :disabled="!canSearchForward"
-            title="다음 검색 (Alt+→)"
-            @click="stepSearchHistory(1)"
-          >
-            <Icon icon="solar:arrow-right-linear" class="h-5 w-5" />
-          </Button>
+        <div v-else class="flex items-center gap-1">
+          <div class="flex shrink-0">
+            <Button
+              variant="ghost"
+              size="icon"
+              class="w-6"
+              :disabled="!canSearchBack"
+              title="이전 검색 (Alt+←)"
+              @click="stepSearchHistory(-1)"
+            >
+              <Icon icon="solar:alt-arrow-left-linear" class="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="w-6"
+              :disabled="!canSearchForward"
+              title="다음 검색 (Alt+→)"
+              @click="stepSearchHistory(1)"
+            >
+              <Icon icon="solar:alt-arrow-right-linear" class="h-4 w-4" />
+            </Button>
+          </div>
           <SmartSearchInput
             id="search-input"
             v-model="searchQuery"
+            class="min-w-[200px] flex-1"
             placeholder="예: artist:작가명 female:sole_female -female:guro"
             @submit="handleSearch"
           />
@@ -1526,46 +1748,106 @@ useSearchPersistence(searchQuery, "downloader-search-query");
       <!-- 언어는 두 탭이 같은 설정을 씁니다. 인기 범위는 구독에 저장하지 않아
            검색 탭 전용입니다 -->
       <template #filter>
-        <DropdownMenu>
-          <DropdownMenuTrigger as-child>
-            <Button variant="outline">
-              <Icon icon="solar:filter-bold-duotone" class="h-4 w-4" />
-              필터
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent class="w-56">
-            <DropdownMenuLabel>언어</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              :model-value="downloaderLanguage"
-              @update:model-value="handleLanguageChange"
+        <!-- 차단 태그는 구독 폴링에도 걸리므로 구독 탭 메뉴에도 둡니다 -->
+        <BlacklistTagPopover
+          v-model:open="isBlacklistOpen"
+          :model-value="blacklistTags"
+          @update:model-value="saveBlacklistTags"
+        >
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button variant="outline" data-testid="filter-menu">
+                <Icon icon="solar:filter-bold-duotone" class="h-4 w-4" />
+                필터
+                <span
+                  v-if="hasNarrowingFilter"
+                  class="bg-primary size-1.5 rounded-full"
+                  aria-label="적용 중인 필터 있음"
+                />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              class="w-56"
+              @close-auto-focus="handleFilterMenuCloseFocus"
             >
-              <DropdownMenuRadioItem
-                v-for="lang in languageOptions"
-                :key="lang.value"
-                :value="lang.value"
-              >
-                {{ lang.label }}
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-            <template v-if="!isSubscriptionTab">
-              <DropdownMenuSeparator />
-              <!-- 이건 "정렬"이 아니라 인기 목록과의 교집합 필터입니다 -->
-              <DropdownMenuLabel>인기 범위</DropdownMenuLabel>
+              <!-- 구독 피드는 hitomi 목록이라 소스와 무관하다 -->
+              <template v-if="!isSubscriptionTab">
+                <DropdownMenuLabel>소스</DropdownMenuLabel>
+                <!-- 둘을 오가며 켜고 끌 수 있게 고를 때 메뉴를 닫지 않는다 -->
+                <DropdownMenuCheckboxItem
+                  :model-value="sources.hitomi"
+                  data-testid="source-hitomi"
+                  @select.prevent="handleSourceToggle('hitomi')"
+                >
+                  hitomi
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  :model-value="sources.ex"
+                  data-testid="source-ex"
+                  @select.prevent="handleSourceToggle('ex')"
+                >
+                  ExHentai
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+              </template>
+              <DropdownMenuLabel>언어</DropdownMenuLabel>
               <DropdownMenuRadioGroup
-                :model-value="popularitySelectValue"
-                @update:model-value="handlePopularityChange"
+                :model-value="downloaderLanguage"
+                @update:model-value="handleLanguageChange"
               >
                 <DropdownMenuRadioItem
-                  v-for="opt in popularityOptions"
-                  :key="opt.value"
-                  :value="opt.value"
+                  v-for="lang in languageOptions"
+                  :key="lang.value"
+                  :value="lang.value"
                 >
-                  {{ opt.label }}
+                  {{ lang.label }}
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
-            </template>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <template v-if="!isSubscriptionTab">
+                <DropdownMenuSeparator />
+                <!-- 이건 "정렬"이 아니라 인기 목록과의 교집합 필터입니다.
+                   인기 목록은 hitomi에만 있어 EX가 켜지면 쓸 수 없다 -->
+                <DropdownMenuLabel>
+                  인기 범위
+                  <span
+                    v-if="isUnified"
+                    class="text-muted-foreground ml-1 text-xs font-normal"
+                  >
+                    hitomi만 켰을 때
+                  </span>
+                </DropdownMenuLabel>
+                <DropdownMenuRadioGroup
+                  :model-value="popularitySelectValue"
+                  @update:model-value="handlePopularityChange"
+                >
+                  <DropdownMenuRadioItem
+                    v-for="opt in popularityOptions"
+                    :key="opt.value"
+                    :value="opt.value"
+                    :disabled="isUnified"
+                  >
+                    {{ opt.label }}
+                  </DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </template>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                data-testid="blacklist-item"
+                @select="requestBlacklistEditor"
+              >
+                <Icon icon="solar:forbidden-circle-bold-duotone" />
+                차단 태그
+                <span class="text-muted-foreground ml-auto text-xs">
+                  {{
+                    blacklistTags.length > 0
+                      ? `${blacklistTags.length}개 적용 중`
+                      : "없음"
+                  }}
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </BlacklistTagPopover>
       </template>
 
       <template #extra>
@@ -1595,11 +1877,6 @@ useSearchPersistence(searchQuery, "downloader-search-query");
             class="h-5 w-5"
           />{{ isSubscribing ? "구독 중" : "구독" }}
         </Button>
-        <!-- 차단 태그는 구독 폴링에도 걸리므로 구독 탭에서도 보여야 합니다 -->
-        <BlacklistTagPopover
-          :model-value="blacklistTags"
-          @update:model-value="saveBlacklistTags"
-        />
       </template>
 
       <template #view>
@@ -1609,7 +1886,30 @@ useSearchPersistence(searchQuery, "downloader-search-query");
         />
       </template>
 
-      <template #status>
+      <!-- EX가 켜지면 EX의 날짜 이동을 쓴다. 건수가 어림값이라 N번째 이동과 구간이 없다 -->
+      <template v-if="isUnified" #status>
+        <div class="flex items-center gap-1">
+          <Input
+            v-model="seekDate"
+            type="date"
+            class="h-8 w-40"
+            aria-label="이동할 날짜"
+            @keyup.enter="handleSeek"
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8"
+            :disabled="!isSeekDate(seekDate)"
+            title="이 날짜와 그 이전에 올라온 작품부터 봅니다"
+            @click="handleSeek"
+          >
+            이 날짜부터
+          </Button>
+        </div>
+      </template>
+
+      <template v-else #status>
         <!-- N번째로 이동 -->
         <!--
           비활성 상태의 title은 툴팁이 안 뜹니다. 브라우저가 disabled 요소에는
@@ -1661,8 +1961,31 @@ useSearchPersistence(searchQuery, "downloader-search-query");
         </div>
       </template>
 
+      <!-- 소스와 차단 태그는 필터 메뉴 안에 있어 지금 상태를 여기에 글로 남긴다 -->
       <template #count>
-        <template v-if="totalCount > 0">
+        <template v-if="!isSubscriptionTab">
+          <span class="text-foreground" data-testid="summary-sources">{{
+            sourcesLabel(sources)
+          }}</span>
+          <template v-if="blacklistTags.length > 0 || hasResultCount">
+            ·
+          </template>
+        </template>
+        <template v-if="blacklistTags.length > 0">
+          차단 태그 {{ blacklistTags.length }}개
+          <template v-if="hasResultCount"> · </template>
+        </template>
+        <template v-if="isUnified && hasResultCount">
+          <template v-if="unifiedTotalLabel">
+            {{ unifiedTotalLabel }} ·
+          </template>
+          최신순 ·
+          <b class="text-foreground">{{
+            unifiedItems.length.toLocaleString("ko-KR")
+          }}</b
+          >개 불러옴
+        </template>
+        <template v-else-if="!isUnified && hasResultCount">
           총 {{ totalCount.toLocaleString("ko-KR") }}건
           <template v-if="visiblePosition">
             중
@@ -1687,7 +2010,7 @@ useSearchPersistence(searchQuery, "downloader-search-query");
     </div>
 
     <div
-      v-if="failedDetailCount > 0"
+      v-if="failedDetailCount > 0 && !isUnified"
       class="text-destructive border-destructive/50 bg-destructive/10 flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
     >
       <span>
@@ -1708,7 +2031,27 @@ useSearchPersistence(searchQuery, "downloader-search-query");
     <!-- scrollbar-gutter: 총 높이가 0→수백만으로 뛰며 스크롤바가 생기는 순간
        clientWidth가 15px 줄어듭니다. 컬럼 경계 근처면
        cols→rowH→총높이→스크롤바 순환이 발생합니다 -->
+    <!-- EX가 켜졌을 때의 목록. hitomi 목록은 v-show로 숨기기만 해서 상태가 남는다 -->
+    <UnifiedResults
+      v-if="isUnified"
+      ref="unifiedResultsRef"
+      :view-mode="viewMode"
+      :download-path="downloadPath"
+      :selected-id="selectedGallery?.id ?? null"
+      :blacklist-count="blacklistTags.length"
+      @select-gallery="handleSelectGallery"
+      @preview-gallery="
+        (gallery) => {
+          handleSelectGallery(gallery);
+          isPreviewDialogOpen = true;
+        }
+      "
+      @toggle-term="toggleTerm"
+      @request-delete="requestDelete"
+    />
+
     <div
+      v-show="!isUnified"
       ref="scrollerRef"
       class="downloader-scroller relative min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto rounded-lg border p-2"
       @scroll="scheduleVisibleRangeUpdate"
@@ -1788,6 +2131,9 @@ useSearchPersistence(searchQuery, "downloader-search-query");
               <GalleryThumbnailCard
                 v-if="itemAt(row.index * gridMetrics.cols + col - 1)"
                 :gallery="itemAt(row.index * gridMetrics.cols + col - 1)!"
+                :source-badge="
+                  isExOnly(itemAt(row.index * gridMetrics.cols + col - 1)!)
+                "
                 :download-status="
                   downloadStatuses[
                     itemAt(row.index * gridMetrics.cols + col - 1)!.id
@@ -1860,6 +2206,9 @@ useSearchPersistence(searchQuery, "downloader-search-query");
               <GalleryRowCard
                 v-if="itemAt(virtualRow.index * listCols + col - 1)"
                 :gallery="itemAt(virtualRow.index * listCols + col - 1)!"
+                :source-badge="
+                  isExOnly(itemAt(virtualRow.index * listCols + col - 1)!)
+                "
                 :download-status="
                   downloadStatuses[
                     itemAt(virtualRow.index * listCols + col - 1)!.id
@@ -1965,6 +2314,7 @@ useSearchPersistence(searchQuery, "downloader-search-query");
     :download-statuses="downloadStatuses"
     :resolve-book-id="resolveBookId"
     :download-path="downloadPath"
+    :show-source="isUnified || isSubscriptionTab"
     @update:open="isPreviewDialogOpen = $event"
     @visible-ids="previewExtraIds = $event"
   />

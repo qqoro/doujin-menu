@@ -81,6 +81,12 @@ const routes: RouteRecordRaw[] = [
     name: "GalleryViewer",
     component: Viewer,
   },
+  // 히토미에 없는 EX 갤러리. 토큰은 쿼리(token)로 받는다
+  {
+    path: "/viewer/ehentai/:gid",
+    name: "EhGalleryViewer",
+    component: Viewer,
+  },
 ];
 
 export const router = createRouter({

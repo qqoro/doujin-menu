@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { toMediaUrl } from "@/lib/mediaUrl";
-import { remotePageUrls } from "@/lib/remotePage";
+import {
+  ehRemotePageUrls,
+  ehThumbUrls,
+  remotePageUrls,
+} from "@/lib/remotePage";
+import { isExOnly } from "@/lib/unifiedSearch";
 import { getBook } from "@/api";
 import PreviewDialogShell from "@/components/common/PreviewDialogShell.vue";
 import { Button } from "@/components/ui/button";
@@ -36,11 +41,14 @@ const props = withDefaults(
      * 곳이 있으면 이동 경로의 맨 앞에 두고, 거기로 돌아가는 것은 창을 닫는 것이다
      */
     originTitle?: string;
+    /** 받는 곳(hitomi / EX)을 적는다. 통합 모드에서 켠다 */
+    showSource?: boolean;
   }>(),
   {
     gallery: null,
     downloadPath: "",
     originTitle: "",
+    showSource: false,
   },
 );
 
@@ -147,6 +155,8 @@ const handleEscape = (event: KeyboardEvent) => {
 /** 라이브러리에 있는 책. 정보 패널의 라이브러리 정보에 쓴다 */
 const ownedBook = ref<Book | null>(null);
 const previewImageUrls = ref<string[]>([]);
+/** 크게 보기용 큰 이미지. 미리보기가 썸네일일 때(EX 작품)만 채운다 */
+const lightboxUrls = ref<string[] | undefined>();
 /** 라이브러리 파일을 읽는지(local), hitomi에서 받는지(remote) */
 const previewSource = ref<"local" | "remote">("remote");
 const isLoadingImages = ref(false);
@@ -168,6 +178,7 @@ const loadPreview = async () => {
   isLoadingImages.value = true;
   imageLoadError.value = null;
   previewImageUrls.value = [];
+  lightboxUrls.value = undefined;
 
   try {
     const bookId = currentBookId.value;
@@ -187,7 +198,14 @@ const loadPreview = async () => {
     }
 
     previewSource.value = "remote";
-    previewImageUrls.value = remotePageUrls(gallery.id, gallery.pageCount);
+    // EX에만 있는 작품은 장마다 리샘플을 받으면 느리고 한도를 써서 갤러리 썸네일을 쓴다.
+    // 크게 볼 때만 그 한 장을 받는다
+    if (isExOnly(gallery)) {
+      previewImageUrls.value = ehThumbUrls(gallery.id, gallery.pageCount);
+      lightboxUrls.value = ehRemotePageUrls(gallery.id, gallery.pageCount);
+    } else {
+      previewImageUrls.value = remotePageUrls(gallery.id, gallery.pageCount);
+    }
   } catch (error) {
     if (isStale()) return;
     const message = error instanceof Error ? error.message : String(error);
@@ -216,6 +234,7 @@ watch(
     empty-message="선택된 갤러리가 없습니다."
     :scroll-speed="3"
     :image-retries="previewSource === 'remote' ? Infinity : 0"
+    :lightbox-urls="lightboxUrls"
     @update:open="emit('update:open', $event)"
     @escape="handleEscape"
   >
@@ -283,6 +302,7 @@ watch(
         :related-failed="relatedQuery.isError.value"
         :resolve-status="resolveStatus"
         :resolve-book-id="resolveBookId"
+        :show-source="showSource"
         @open-book="handleOpenBook"
         @navigate="navigate"
         @select-language="selectLanguage"

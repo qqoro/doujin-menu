@@ -17,6 +17,7 @@ import { computed } from "vue";
 import CreditsLine from "../parts/CreditsLine.vue";
 import MetaLine from "../parts/MetaLine.vue";
 import GallerySelectCheckbox from "./parts/GallerySelectCheckbox.vue";
+import GallerySourceBadge from "./parts/GallerySourceBadge.vue";
 import GalleryStatusBadge from "./parts/GalleryStatusBadge.vue";
 
 interface Props {
@@ -33,6 +34,8 @@ interface Props {
   selectable?: boolean;
   /** 화면에 선택된 카드가 하나라도 있는지 */
   selecting?: boolean;
+  /** EX 배지를 단다. 통합 모드에서 hitomi에 없는 작품에만 켠다 */
+  sourceBadge?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -43,6 +46,7 @@ const props = withDefaults(defineProps<Props>(), {
   checked: false,
   selectable: false,
   selecting: false,
+  sourceBadge: false,
 });
 
 const emit = defineEmits<{
@@ -82,11 +86,20 @@ const {
   cardStatus,
   isDownloading,
   isDownloadCompleted,
+  isExOnly,
+  readNowBlockedReason,
   handleOpenBook,
   handleReadNow,
   handleDownload,
   handleDeleteGallery,
 } = useGalleryCard(props, emit);
+
+/** 우클릭으로 복사하는 원본 주소. EX 작품은 hitomi에 페이지가 없다 */
+const sourceUrl = computed(() =>
+  isExOnly.value && props.gallery.ehToken
+    ? `https://exhentai.org/g/${props.gallery.id}/${props.gallery.ehToken}/`
+    : `https://hitomi.la/galleries/${props.gallery.id}.html`,
+);
 
 const {
   previewCursor,
@@ -154,8 +167,9 @@ const {
           alt="Thumbnail"
           class="h-full w-full object-cover transition-transform duration-300 hover:scale-110"
         />
-        <div class="absolute top-1.5 left-1.5 flex">
+        <div class="absolute top-1.5 left-1.5 flex gap-1">
           <GalleryStatusBadge :status="cardStatus" />
+          <GallerySourceBadge v-if="sourceBadge" />
         </div>
         <GallerySelectCheckbox
           v-if="selectable"
@@ -179,9 +193,7 @@ const {
             interactive
             :parts="metaParts"
             @select="copyText(`id:${props.gallery.id}`)"
-            @context="
-              copyText(`https://hitomi.la/galleries/${props.gallery.id}.html`)
-            "
+            @context="copyText(sourceUrl)"
           />
 
           <CreditsLine
@@ -229,15 +241,23 @@ const {
           <Icon icon="solar:eye-bold-duotone" class="h-4 w-4" />
           미리보기
         </Button>
-        <Button
+        <!-- 비활성 버튼에는 툴팁이 안 떠서 감싸는 span이 안내를 단다 -->
+        <span
           v-if="!isDownloadCompleted"
-          size="sm"
-          variant="outline"
-          @click.stop="handleReadNow"
+          class="flex [&>*]:flex-1"
+          :title="readNowBlockedReason"
+          @click.stop
         >
-          <Icon icon="solar:book-bold-duotone" class="h-4 w-4" />
-          바로보기
-        </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="!!readNowBlockedReason"
+            @click.stop="handleReadNow"
+          >
+            <Icon icon="solar:book-bold-duotone" class="h-4 w-4" />
+            바로보기
+          </Button>
+        </span>
         <Button
           v-if="!isDownloadCompleted"
           size="sm"

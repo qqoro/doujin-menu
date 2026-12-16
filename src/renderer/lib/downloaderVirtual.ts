@@ -17,6 +17,11 @@ export const PAGE = 5_000;
 /** 상세 조회를 묶는 단위. 기존 검색 API의 페이지 크기와 같습니다 */
 export const CHUNK_SIZE = 30;
 
+/** 다운로더 그리드 배치. hitomi 목록과 통합 모드 목록이 같은 값을 쓴다 */
+export const GRID_PADDING = 8; // 스크롤러의 p-2
+export const GRID_GAP = 16; // gap-4
+export const MIN_CARD_WIDTH = 200;
+
 /** 결과 전체가 몇 페이지인지. 결과가 없어도 1을 반환합니다 */
 export const getPageCount = (total: number): number =>
   Math.max(1, Math.ceil(Math.max(0, total) / PAGE));

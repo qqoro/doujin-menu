@@ -23,6 +23,33 @@ export const remotePageUrls = (
 export const galleryViewerPath = (galleryId: number): string =>
   `/viewer/hitomi/${galleryId}`;
 
+/** 받지 않은 EX 갤러리의 페이지 주소. 히토미 쪽과 같이 gid + 페이지 번호다 */
+export const ehRemotePageUrls = (
+  gid: number,
+  pageCount: number,
+  web?: boolean,
+): string[] =>
+  Array.from({ length: Math.max(0, pageCount) }, (_, index) =>
+    toMediaUrl(`doujin-menu://ehentai/${gid}/${index}`, web),
+  );
+
+/** 받지 않은 EX 갤러리의 페이지 썸네일 주소. 미리보기용이라 크기가 작다 */
+export const ehThumbUrls = (
+  gid: number,
+  pageCount: number,
+  web?: boolean,
+): string[] =>
+  Array.from({ length: Math.max(0, pageCount) }, (_, index) =>
+    toMediaUrl(`doujin-menu://ehentai-thumb/${gid}/${index}`, web),
+  );
+
+/**
+ * EX 갤러리를 뷰어로 여는 경로. 토큰을 주소에 실어 두어 새 창이나 앱 재시작 뒤에도
+ * 뷰어가 메인 프로세스에 토큰을 다시 알려 줄 수 있다
+ */
+export const ehGalleryViewerPath = (gid: number, token: string): string =>
+  `/viewer/ehentai/${gid}?token=${encodeURIComponent(token)}`;
+
 /**
  * 같은 주소를 다시 요청하게 만든다. `<img>`는 src가 그대로면 실패한 요청을
  * 다시 보내지 않는다. 서버는 쿼리를 보지 않는다.

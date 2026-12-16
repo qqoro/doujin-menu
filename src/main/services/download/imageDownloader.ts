@@ -31,6 +31,31 @@ const extensionOf = (url: string): string => {
   return KNOWN_EXTENSIONS.has(candidate) ? candidate : "webp";
 };
 
+/**
+ * 응답이 이미지 형식을 밝히면 그쪽을 따른다. 주소만으로는 형식을 모르는 소스가 있다
+ * (EX는 주소를 받기 직전에 풀고, 원본이면 png·jpg, 리샘플이면 webp가 온다)
+ */
+const extensionFromContentType = (
+  contentType: string | null,
+): string | null => {
+  const subtype = contentType?.match(/^image\/([a-z0-9+.-]+)/i)?.[1];
+  if (!subtype) return null;
+  const extension = subtype.toLowerCase() === "jpeg" ? "jpg" : subtype;
+  return KNOWN_EXTENSIONS.has(extension) ? extension : null;
+};
+
+const PAGE_FILE_PATTERN = /^(\d{6})\.([a-z]+)$/;
+
+/** 이미 받아 둔 장의 번호. 확장자는 따지지 않는다 */
+const savedStems = async (targetDir: string): Promise<Set<string>> => {
+  const stems = new Set<string>();
+  for (const name of await fs.readdir(targetDir)) {
+    const match = name.match(PAGE_FILE_PATTERN);
+    if (match && KNOWN_EXTENSIONS.has(match[2])) stems.add(match[1]);
+  }
+  return stems;
+};
+
 export interface DownloadImagesOptions {
   urls: string[];
   targetDir: string;
@@ -72,23 +97,18 @@ export const downloadImages = async ({
   let current = [...urls];
   const total = current.length;
   let fruitlessRefreshes = 0;
+  const alreadySaved = await savedStems(targetDir);
 
   for (let index = 0; index < total; index++) {
     if (shouldCancel?.()) {
       return { completed: false, cancelled: true, downloaded: index };
     }
 
-    const fileName = `${String(index + 1).padStart(6, "0")}.${extensionOf(current[index])}`;
-    const filePath = path.join(targetDir, fileName);
+    const stem = String(index + 1).padStart(6, "0");
+    const fileName = `${stem}.${extensionOf(current[index])}`;
 
     // 이미 받아 둔 파일은 건너뜁니다 (이어받기).
-    let alreadyThere = true;
-    try {
-      await fs.access(filePath);
-    } catch {
-      alreadyThere = false;
-    }
-    if (alreadyThere) {
+    if (alreadySaved.has(stem)) {
       await onProgress?.(index + 1, total);
       continue;
     }
@@ -104,6 +124,10 @@ export const downloadImages = async ({
         const response = await fetchImpl(current[index], { headers });
         status = response.status;
         if (response.ok) {
+          const extension =
+            extensionFromContentType(response.headers.get("content-type")) ??
+            extensionOf(current[index]);
+          const filePath = path.join(targetDir, `${stem}.${extension}`);
           const buffer = Buffer.from(await response.arrayBuffer());
           // 쓰다 끊긴 파일이 제 이름으로 남으면 이어받기가 완료로 보고 건너뛴다
           const partPath = `${filePath}.part`;

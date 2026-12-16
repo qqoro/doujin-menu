@@ -33,6 +33,7 @@ vi.mock("electron", () => ({
     quit: vi.fn(),
     on: vi.fn(),
     whenReady: vi.fn(() => new Promise(() => {})),
+    commandLine: { appendSwitch: vi.fn() },
   },
   ipcMain: {
     handle: vi.fn(),

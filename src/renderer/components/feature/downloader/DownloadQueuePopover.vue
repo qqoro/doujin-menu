@@ -7,15 +7,23 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { ehLimitsText, ehWaitText } from "@/lib/unifiedSearch";
 import { useDownloadQueueStore } from "@/store/downloadQueueStore";
 import { Icon } from "@iconify/vue";
 import { storeToRefs } from "pinia";
-import { computed, onMounted, onUnmounted } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { toast } from "vue-sonner";
 import type { DownloadQueueItem } from "../../../../types/ipc";
 
 const downloadQueueStore = useDownloadQueueStore();
-const { queue, activeQueueCount, isLoading } = storeToRefs(downloadQueueStore);
+const {
+  queue,
+  activeQueueCount,
+  isLoading,
+  ehWait,
+  ehLimits,
+  hasEhentaiItems,
+} = storeToRefs(downloadQueueStore);
 
 onMounted(() => {
   downloadQueueStore.initialize();
@@ -127,6 +135,36 @@ const handleClearCompleted = async () => {
   }
 };
 
+const ehWaitBanner = computed(() => ehWaitText(ehWait.value));
+
+/** 한도 줄은 큐에 EX 항목이 있을 때만 */
+const showEhLimits = computed(() => hasEhentaiItems.value);
+
+const ehLimitsLine = computed(() =>
+  ehLimits.value
+    ? `ExHentai 한도: ${ehLimitsText(ehLimits.value)}`
+    : "ExHentai 한도: 확인 중…",
+);
+
+const handleOpenChange = (open: boolean) => {
+  if (open && showEhLimits.value) void downloadQueueStore.refreshEhLimits();
+};
+
+const isResuming = ref(false);
+
+const handleResumeEhentai = async () => {
+  isResuming.value = true;
+  try {
+    await downloadQueueStore.resumeEhentaiNow();
+  } catch (error) {
+    toast.error("재개 실패", {
+      description: error instanceof Error ? error.message : String(error),
+    });
+  } finally {
+    isResuming.value = false;
+  }
+};
+
 // 큐가 비어있는지
 const isEmpty = computed(() => queue.value.length === 0);
 
@@ -137,7 +175,7 @@ const sortedQueue = computed(() => {
 </script>
 
 <template>
-  <Popover>
+  <Popover @update:open="handleOpenChange">
     <PopoverTrigger as-child>
       <Button variant="outline" size="sm" class="relative">
         <Icon icon="solar:download-square-bold-duotone" class="h-5 w-5" />
@@ -185,6 +223,33 @@ const sortedQueue = computed(() => {
           </div>
         </div>
       </div>
+
+      <div
+        v-if="ehWaitBanner"
+        role="status"
+        data-testid="eh-wait-banner"
+        class="flex flex-shrink-0 items-center gap-2 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-700 dark:text-amber-400"
+      >
+        <Icon icon="solar:clock-circle-bold-duotone" class="h-4 w-4 shrink-0" />
+        <span class="min-w-0 flex-1">{{ ehWaitBanner }}</span>
+        <Button
+          variant="outline"
+          size="sm"
+          class="h-7 shrink-0"
+          :disabled="isResuming"
+          @click="handleResumeEhentai"
+        >
+          지금 재개
+        </Button>
+      </div>
+
+      <p
+        v-if="showEhLimits"
+        data-testid="eh-limits-line"
+        class="text-muted-foreground flex-shrink-0 border-b px-4 py-2 text-xs"
+      >
+        {{ ehLimitsLine }}
+      </p>
 
       <!-- 목록 영역만 스크롤 -->
       <div class="min-h-0 flex-1 overflow-y-auto">

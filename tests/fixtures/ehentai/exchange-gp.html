@@ -1,0 +1,27 @@
+<div class="outer">
+	<div>
+		<h2>Buy GP</h2>
+		<div>
+			<form id="buyform" action="" method="post">
+				<input type="hidden" name="actionkey" value="redacted" />
+				Count: <input type="text" id="bid_count" name="bid_count" value="0" size="8" maxlength="8" autocomplete="off" /> kGP &nbsp;
+				Bid Price per kGP: <input type="text" id="bid_price" name="bid_price" value="0" size="8" maxlength="8" autocomplete="off" /> C &nbsp;
+				<a href="#" style="font-weight:bold; text-decoration:none" onclick="return do_buy('kGP')">Buy GP!</a>
+			</form>
+		</div>
+		<div style="margin-top:5px; font-weight:bold">Available: 678 Credits</div>
+	</div>
+
+	<div>
+		<h2>Sell GP</h2>
+		<div>
+			<form id="sellform" action="" method="post">
+				<input type="hidden" name="actionkey" value="redacted" />
+				Count: <input type="text" id="ask_count" name="ask_count" value="0" size="8" maxlength="8" autocomplete="off" /> kGP &nbsp;
+				Ask Price per kGP: <input type="text" id="ask_price" name="ask_price" value="0" size="8" maxlength="8" autocomplete="off" /> C &nbsp;
+				<a href="#" style="font-weight:bold; text-decoration:none" onclick="return do_sell('kGP')">Sell GP!</a>
+			</form>
+		</div>
+		<div style="margin-top:5px; font-weight:bold">Available: 12345 kGP</div>
+	</div>
+</div>

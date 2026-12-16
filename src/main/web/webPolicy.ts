@@ -33,19 +33,26 @@ export const PC_ONLY_INVOKE_CHANNELS: ReadonlySet<string> = new Set([
 export const MOBILE_SETTINGS_MESSAGE =
   "모바일 접속 설정은 PC에서만 바꿀 수 있습니다.";
 
+const configKeyOf = (args: unknown[]): unknown =>
+  (args[0] as { key?: unknown } | null | undefined)?.key;
+
 /** 폰이 스위치를 끄거나, 포트를 바꾸거나, 허용 Host를 늘리지 못하게 한다 */
 export function isBlockedWebConfigWrite(
   channel: string,
   args: unknown[],
 ): boolean {
   if (channel !== "set-config") return false;
-  const key = (args[0] as { key?: unknown } | null | undefined)?.key;
+  const key = configKeyOf(args);
   return typeof key === "string" && key.startsWith("mobileWeb");
 }
 
-const SECRET_CONFIG_KEY = "appLockPassword";
+/** 잠금 비밀번호 해시와 e-hentai 로그인 쿠키 */
+const SECRET_CONFIG_KEYS: readonly string[] = [
+  "appLockPassword",
+  "ehentaiCookie",
+];
 
-/** 웹으로 나가는 응답에서 잠금 비밀번호 해시를 걷어낸다 */
+/** 웹으로 나가는 응답에서 비밀 설정을 걷어낸다 */
 export function sanitizeWebResponse(
   channel: string,
   args: unknown[],
@@ -53,10 +60,13 @@ export function sanitizeWebResponse(
 ): unknown {
   if (channel === "get-config" && value && typeof value === "object") {
     const rest = { ...(value as Record<string, unknown>) };
-    delete rest[SECRET_CONFIG_KEY];
+    for (const key of SECRET_CONFIG_KEYS) delete rest[key];
     return rest;
   }
-  if (channel === "get-config-value" && args[0] === SECRET_CONFIG_KEY) {
+  if (
+    channel === "get-config-value" &&
+    SECRET_CONFIG_KEYS.includes(args[0] as string)
+  ) {
     return "";
   }
   return value;

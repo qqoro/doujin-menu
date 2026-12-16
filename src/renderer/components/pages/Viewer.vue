@@ -568,6 +568,18 @@ watch(
   },
 );
 
+/** EX 바로보기 주소(`/viewer/ehentai/:gid?token=`)면 연다 */
+const loadEhGalleryFromRoute = () => {
+  if (route.name !== "EhGalleryViewer") return;
+  const gid = Number(route.params.gid);
+  const token = route.query.token;
+  if (gid && typeof token === "string" && token) {
+    store.loadEhGallery(gid, token);
+  }
+};
+
+watch(() => [route.params.gid, route.query.token], loadEhGalleryFromRoute);
+
 onMounted(async () => {
   isNewWindow.value = await apiIsNewWindow();
   // 새 창 모드일 때 최대화 상태 동기화
@@ -580,6 +592,8 @@ onMounted(async () => {
   if (route.name === "GalleryViewer") {
     const remoteGalleryId = Number(route.params.galleryId);
     if (remoteGalleryId) store.loadGallery(remoteGalleryId);
+  } else if (route.name === "EhGalleryViewer") {
+    loadEhGalleryFromRoute();
   } else if (bookId) {
     store.loadBook(bookId, filterParams);
     // 초기 로드 시에도 대기 상태로 설정 (페이지가 로드되면 자동으로 기록됨)

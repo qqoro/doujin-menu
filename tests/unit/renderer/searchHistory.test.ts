@@ -17,6 +17,9 @@ const entry = (
   query,
   language: "korean",
   popularity: "",
+  sources: { hitomi: true, ex: false },
+  seek: null,
+  unifiedKey: null,
   position: null,
   ...overrides,
 });
@@ -40,6 +43,14 @@ describe("검색 기록 쌓기", () => {
     const h = historyOf("a");
     expect(pushSearch(h, entry("a", { language: "all" })).index).toBe(1);
     expect(pushSearch(h, entry("a", { popularity: "week" })).index).toBe(1);
+  });
+
+  it("소스나 날짜 이동이 다르면 다른 검색이다", () => {
+    const h = historyOf("a");
+    expect(
+      pushSearch(h, entry("a", { sources: { hitomi: true, ex: true } })).index,
+    ).toBe(1);
+    expect(pushSearch(h, entry("a", { seek: "2025-01-01" })).index).toBe(1);
   });
 
   it("뒤로 간 상태에서 새로 검색하면 앞쪽 기록은 버린다", () => {

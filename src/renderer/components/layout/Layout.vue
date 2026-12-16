@@ -6,11 +6,13 @@ import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useUiStore } from "@/store/uiStore";
 import { storeToRefs } from "pinia";
 import { computed, onMounted, onUnmounted, ref } from "vue";
+import { toast } from "vue-sonner";
 import AppLock from "../common/AppLock.vue";
 import ChangelogDialog from "../common/ChangelogDialog.vue";
 import Header from "./Header.vue";
 import MobileNavDrawer from "./MobileNavDrawer.vue";
 import Sidebar from "./Sidebar.vue";
+import type { IpcListener } from "../../../types/ipc";
 
 const subscriptionStore = useSubscriptionStore();
 const uiStore = useUiStore();
@@ -69,6 +71,29 @@ onMounted(() => {
 
 onUnmounted(() => {
   subscriptionStore.cleanup();
+});
+
+// 뷰어 창에는 띄우지 않는다. 메인 창의 Layout 한 곳에서만 받는다
+const handleOriginalsPauseChanged: IpcListener<
+  "ehentai-originals-pause-changed"
+> = (_event, pause) => {
+  // 해제는 사용자가 직접 누른 것이라 알리지 않는다
+  if (pause.until === null) return;
+  toast.warning("GP가 차감되어 24시간 동안 원본 대신 리샘플링으로 받습니다.");
+};
+
+onMounted(() => {
+  ipcRenderer.on(
+    "ehentai-originals-pause-changed",
+    handleOriginalsPauseChanged,
+  );
+});
+
+onUnmounted(() => {
+  ipcRenderer.off(
+    "ehentai-originals-pause-changed",
+    handleOriginalsPauseChanged,
+  );
 });
 
 onMounted(async () => {

@@ -15,6 +15,7 @@ import { computed } from "vue";
 import BookInfoPanel from "../../parts/BookInfoPanel.vue";
 import LibraryBookExtras from "../../parts/LibraryBookExtras.vue";
 import GalleryRelatedList from "./GalleryRelatedList.vue";
+import GallerySourceBadge from "./GallerySourceBadge.vue";
 import GalleryStatusBadge from "./GalleryStatusBadge.vue";
 
 interface Props {
@@ -30,6 +31,8 @@ interface Props {
   /** 연관 작품·언어판처럼 지금 갤러리가 아닌 id의 상태 */
   resolveStatus: (id: number) => CardStatus;
   resolveBookId: (id: number) => number | null;
+  /** 받는 곳(hitomi / EX)을 적는다. 통합 모드에서 켠다 */
+  showSource?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -40,6 +43,7 @@ const props = withDefaults(defineProps<Props>(), {
   relatedGalleries: () => [],
   relatedLoading: false,
   relatedFailed: false,
+  showSource: false,
 });
 
 const emit = defineEmits<{
@@ -61,6 +65,8 @@ const {
   cardStatus,
   isDownloading,
   isDownloadCompleted,
+  isExOnly,
+  readNowBlockedReason,
   handleOpenBook,
   handleReadNow,
   handleDownload,
@@ -92,8 +98,9 @@ const handleReadNowClick = (event: MouseEvent) => {
         alt="표지"
         class="aspect-2/3 w-full object-cover"
       />
-      <div class="absolute top-2 left-2 flex">
+      <div class="absolute top-2 left-2 flex gap-1">
         <GalleryStatusBadge :status="cardStatus" />
+        <GallerySourceBadge v-if="showSource && isExOnly" />
       </div>
     </template>
 
@@ -131,7 +138,7 @@ const handleReadNowClick = (event: MouseEvent) => {
       <LibraryBookExtras :book="book" />
     </template>
 
-    <template v-if="gallery.relatedIds.length > 0" #aside>
+    <template v-if="!isExOnly && gallery.relatedIds.length > 0" #aside>
       <GalleryRelatedList
         :ids="gallery.relatedIds"
         :galleries="relatedGalleries"
@@ -143,6 +150,13 @@ const handleReadNowClick = (event: MouseEvent) => {
     </template>
 
     <template #actions>
+      <span
+        v-if="showSource"
+        class="text-muted-foreground mr-auto text-xs"
+        data-testid="preview-source"
+      >
+        받는 곳: {{ isExOnly ? "ExHentai" : "hitomi" }}
+      </span>
       <Button
         v-if="isDownloadCompleted"
         :disabled="!bookId"
@@ -166,10 +180,17 @@ const handleReadNowClick = (event: MouseEvent) => {
             "
           ></div>
         </div>
-        <Button variant="outline" @click="handleReadNowClick">
-          <Icon icon="solar:book-bold-duotone" class="h-4 w-4" />
-          바로보기
-        </Button>
+        <!-- 비활성 버튼에는 툴팁이 안 떠서 감싸는 span이 안내를 단다 -->
+        <span class="inline-flex" :title="readNowBlockedReason">
+          <Button
+            variant="outline"
+            :disabled="!!readNowBlockedReason"
+            @click="handleReadNowClick"
+          >
+            <Icon icon="solar:book-bold-duotone" class="h-4 w-4" />
+            바로보기
+          </Button>
+        </span>
         <Button :disabled="isDownloading" @click="handleDownload">
           <Icon icon="solar:download-bold-duotone" class="h-4 w-4" />
           {{ cardStatus.buttonLabel }}

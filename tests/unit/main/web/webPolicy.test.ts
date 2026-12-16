@@ -55,6 +55,35 @@ describe("isBlockedWebConfigWrite", () => {
     expect(isBlockedWebConfigWrite("set-config", [null])).toBe(false);
     expect(isBlockedWebConfigWrite("set-config", [])).toBe(false);
   });
+
+  it("e-hentai 설정 쓰기는 막지 않는다", () => {
+    expect(
+      isBlockedWebConfigWrite("set-config", [
+        { key: "ehentaiCookie", value: "x" },
+      ]),
+    ).toBe(false);
+    expect(
+      isBlockedWebConfigWrite("set-config", [
+        { key: "ehentaiOriginalsMode", value: "always" },
+      ]),
+    ).toBe(false);
+  });
+});
+
+describe("e-hentai 채널", () => {
+  it("폰에서도 모두 쓸 수 있다", () => {
+    for (const channel of [
+      "set-ehentai-cookie",
+      "get-ehentai-status",
+      "check-ehentai-connection",
+      "get-ehentai-limits",
+      "search-unified",
+      "get-ehentai-wait",
+      "resume-ehentai-now",
+    ]) {
+      expect(PC_ONLY_INVOKE_CHANNELS.has(channel)).toBe(false);
+    }
+  });
 });
 
 describe("sanitizeWebResponse", () => {
@@ -69,6 +98,21 @@ describe("sanitizeWebResponse", () => {
   it("get-config-value로 비밀번호 키를 물으면 빈 문자열을 돌려준다", () => {
     expect(
       sanitizeWebResponse("get-config-value", ["appLockPassword"], "s:h"),
+    ).toBe("");
+  });
+
+  it("get-config 응답에서 e-hentai 쿠키를 뺀다", () => {
+    expect(
+      sanitizeWebResponse("get-config", [], {
+        theme: "x",
+        ehentaiCookie: "ipb_member_id=1; ipb_pass_hash=h",
+      }),
+    ).toEqual({ theme: "x" });
+  });
+
+  it("get-config-value로 e-hentai 쿠키를 물으면 빈 문자열을 돌려준다", () => {
+    expect(
+      sanitizeWebResponse("get-config-value", ["ehentaiCookie"], "secret"),
     ).toBe("");
   });
 

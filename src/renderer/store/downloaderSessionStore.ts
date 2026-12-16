@@ -1,9 +1,20 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import { EMPTY_SEARCH_HISTORY, type SearchHistory } from "@/lib/searchHistory";
+import { DEFAULT_SOURCES, type DownloaderSources } from "@/lib/unifiedSearch";
 
 export type DownloaderTab = "search" | "subscription";
 export type DownloaderPopularity = "" | "day" | "week" | "month" | "year";
+
+export interface UnifiedSearchCommit {
+  key: number;
+  query: string;
+  language: string;
+  /** EX 날짜 이동 값(YYYY-MM-DD). 없으면 최신부터 */
+  seek: string | null;
+  /** hitomi도 켜져 있어 두 목록을 섞는지 */
+  includeHitomi: boolean;
+}
 
 /**
  * 다운로더가 "무엇을 조회 중인지". 창마다 하나다.
@@ -47,6 +58,29 @@ export const useDownloaderSessionStore = defineStore(
     /** 뒤로·앞으로 이동할 검색 기록. 창을 닫으면 사라진다 */
     const searchHistory = ref<SearchHistory>(EMPTY_SEARCH_HISTORY);
 
-    return { activeTab, searchKey, committedSearch, searchHistory };
+    /** 검색 탭의 소스. 설정(downloaderSources)에서 읽어 와 여기에 둔다 */
+    const sources = ref<DownloaderSources>({ ...DEFAULT_SOURCES });
+
+    /**
+     * EX가 켜졌을 때의 조회 조건. hitomi 쪽 `committedSearch`와 같은 이유로 검색을
+     * 누른 시점에 못박는다. key가 0이면 아직 검색하지 않은 것이고, searchKey처럼
+     * 창이 떠 있는 동안 되돌아가면 안 된다.
+     */
+    const unifiedSearch = ref<UnifiedSearchCommit>({
+      key: 0,
+      query: "",
+      language: "all",
+      seek: null,
+      includeHitomi: false,
+    });
+
+    return {
+      activeTab,
+      searchKey,
+      committedSearch,
+      searchHistory,
+      sources,
+      unifiedSearch,
+    };
   },
 );

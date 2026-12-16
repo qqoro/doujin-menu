@@ -12,6 +12,7 @@ import { computed } from "vue";
 import CreditsLine from "../parts/CreditsLine.vue";
 import MetaLine from "../parts/MetaLine.vue";
 import GallerySelectCheckbox from "./parts/GallerySelectCheckbox.vue";
+import GallerySourceBadge from "./parts/GallerySourceBadge.vue";
 import GalleryStatusBadge from "./parts/GalleryStatusBadge.vue";
 
 interface Props {
@@ -28,6 +29,8 @@ interface Props {
   selectable?: boolean;
   /** 화면에 선택된 카드가 하나라도 있는지 */
   selecting?: boolean;
+  /** EX 배지를 단다. 통합 모드에서 hitomi에 없는 작품에만 켠다 */
+  sourceBadge?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -38,6 +41,7 @@ const props = withDefaults(defineProps<Props>(), {
   checked: false,
   selectable: false,
   selecting: false,
+  sourceBadge: false,
 });
 
 const emit = defineEmits<{
@@ -63,6 +67,7 @@ const {
   cardStatus,
   isDownloading,
   isDownloadCompleted,
+  readNowBlockedReason,
   handleOpenBook,
   handleReadNow,
   handleDownload,
@@ -116,8 +121,9 @@ const {
     ></div>
 
     <!-- 상태 배지. 호버 액션 오버레이(z-20)보다 위에 둡니다 -->
-    <div class="absolute top-2 left-2 z-40 flex">
+    <div class="absolute top-2 left-2 z-40 flex gap-1">
       <GalleryStatusBadge :status="cardStatus" />
+      <GallerySourceBadge v-if="sourceBadge" />
     </div>
 
     <!-- 호버 시 배경 dim (투명 -> 불투명) -->
@@ -191,15 +197,23 @@ const {
       >
         <Icon icon="solar:eye-bold-duotone" class="h-4 w-4" />
       </Button>
-      <Button
+      <!-- 비활성 버튼에는 툴팁이 안 떠서 감싸는 span이 안내를 단다 -->
+      <span
         v-if="!isDownloadCompleted"
-        size="icon-sm"
-        variant="secondary"
-        title="바로보기"
-        @click.stop="handleReadNow"
+        class="inline-flex"
+        :title="readNowBlockedReason"
+        @click.stop
       >
-        <Icon icon="solar:book-bold-duotone" class="h-4 w-4" />
-      </Button>
+        <Button
+          size="icon-sm"
+          variant="secondary"
+          :title="readNowBlockedReason ? undefined : '바로보기'"
+          :disabled="!!readNowBlockedReason"
+          @click.stop="handleReadNow"
+        >
+          <Icon icon="solar:book-bold-duotone" class="h-4 w-4" />
+        </Button>
+      </span>
       <Button
         v-if="!isDownloadCompleted"
         size="sm"

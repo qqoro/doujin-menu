@@ -17,6 +17,10 @@ import {
   toDownloadNameSource,
   toGalleryDto,
 } from "../services/hitomi/gallery.js";
+import { fetchEhGalleryDto } from "../services/ehentai/gdata.js";
+import { EH_REFERER, isEhImageHost } from "../services/ehentai/hosts.js";
+import { findEhGallery } from "../services/ehentai/knownGalleries.js";
+import { getEhClient } from "../services/ehentai/session.js";
 import { remotePages } from "../services/hitomi/remotePages.js";
 import { parseTags } from "../services/hitomi/tags.js";
 import type { Tag } from "node-hitomi";
@@ -281,6 +285,15 @@ export const handleGetGalleryDetails = async (galleryId: number) => {
 
     return { success: true, data: await toGalleryDto(gallery) };
   } catch (error) {
+    // 구독 피드의 EX 전용 작품은 히토미에 없다. 세션에서 본 토큰이 있으면 EX 정보로 답한다
+    try {
+      const ehGallery = await findEhGallery(galleryId, (gid, token) =>
+        fetchEhGalleryDto(getEhClient(), gid, token),
+      );
+      if (ehGallery) return { success: true, data: ehGallery };
+    } catch (ehError) {
+      console.error(`EX gallery details failed for ID ${galleryId}:`, ehError);
+    }
     const message = error instanceof Error ? error.message : String(error);
     console.error(`Error getting gallery details for ID ${galleryId}:`, error);
     return { success: false, error: message };
@@ -451,13 +464,19 @@ export const handleDownloadTempThumbnail = async ({
       // 파일이 없으면 다운로드 계속
     }
 
-    const res = await fetch(url, {
-      headers: {
-        Referer: referer,
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36",
-      },
-    });
+    // EX 썸네일 호스트는 Node fetch로 닿지 않는 경우가 있어 EX 세션으로 받는다
+    const res = isEhImageHost(url)
+      ? await getEhClient().request(url, {
+          paced: false,
+          headers: { Referer: EH_REFERER },
+        })
+      : await fetch(url, {
+          headers: {
+            Referer: referer,
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36",
+          },
+        });
 
     if (!res.ok) {
       throw new Error(`Failed to download ${url}: ${res.statusText}`);

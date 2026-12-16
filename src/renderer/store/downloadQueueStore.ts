@@ -1,8 +1,17 @@
 import * as api from "@/api";
 import { ipcRenderer } from "@/api";
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
-import type { DownloadQueueItem } from "../../types/ipc";
+import { computed, ref, watch } from "vue";
+import type {
+  DownloadQueueItem,
+  EhLimits,
+  EhWaitState,
+  IpcChannels,
+  IpcListener,
+} from "../../types/ipc";
+
+/** EX 다운로드 중 한도·GP를 다시 읽는 간격 */
+const EH_LIMITS_POLL_MS = 5 * 60 * 1000;
 
 export const useDownloadQueueStore = defineStore("downloadQueue", () => {
   // 상태
@@ -47,14 +56,10 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
     }
   };
 
-  // 큐에 추가
-  const addToQueue = async (params: {
-    galleryId: number;
-    galleryTitle: string;
-    galleryArtist?: string;
-    thumbnailUrl?: string;
-    downloadPath: string;
-  }) => {
+  // 큐에 추가. 받는 곳(hitomi/EX)은 `toQueueRequest`가 정한다
+  const addToQueue = async (
+    params: IpcChannels["add-to-download-queue"]["request"],
+  ) => {
     try {
       const newItem = await api.addToDownloadQueue(params);
       // 완료 항목을 다시 받으면 같은 id의 행이 돌아온다
@@ -162,6 +167,66 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
     }
   };
 
+  // e-hentai 쉬는 중 상태와 한도. 큐를 가진 이 스토어가 창마다 한 번만 받는다
+  const ehWait = ref<EhWaitState>({ until: null, reason: null });
+  const ehLimits = ref<EhLimits | null>(null);
+  const isEhLimitsLoading = ref(false);
+
+  const hasEhentaiItems = computed(() =>
+    queue.value.some((item) => item.source === "ehentai"),
+  );
+  const isDownloadingEhentai = computed(() =>
+    queue.value.some(
+      (item) => item.source === "ehentai" && item.status === "downloading",
+    ),
+  );
+
+  const refreshEhLimits = async () => {
+    if (isEhLimitsLoading.value) return;
+    isEhLimitsLoading.value = true;
+    try {
+      ehLimits.value = await api.getEhentaiLimits();
+    } catch (err) {
+      console.error("ExHentai 한도 조회 실패:", err);
+    } finally {
+      isEhLimitsLoading.value = false;
+    }
+  };
+
+  const fetchEhWait = async () => {
+    try {
+      ehWait.value = await api.getEhentaiWait();
+    } catch (err) {
+      console.error("ExHentai 대기 상태 조회 실패:", err);
+    }
+  };
+
+  const handleEhWaitChanged: IpcListener<"ehentai-wait-changed"> = (
+    _event,
+    state,
+  ) => {
+    ehWait.value = state;
+    if (state.until !== null) void refreshEhLimits();
+  };
+
+  const resumeEhentaiNow = async () => {
+    await api.resumeEhentaiNow();
+    ehWait.value = { until: null, reason: null };
+  };
+
+  // EX 다운로드가 도는 동안에만 주기적으로 다시 읽는다. 그 밖의 백그라운드 조회는 없다
+  let limitsTimer: ReturnType<typeof setInterval> | null = null;
+  watch(isDownloadingEhentai, (active) => {
+    if (limitsTimer) clearInterval(limitsTimer);
+    limitsTimer = null;
+    if (active) {
+      limitsTimer = setInterval(
+        () => void refreshEhLimits(),
+        EH_LIMITS_POLL_MS,
+      );
+    }
+  });
+
   // IPC 이벤트 핸들러
   const handleQueueUpdate = () => {
     fetchQueue();
@@ -178,9 +243,11 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
 
     // 큐 업데이트 이벤트 수신
     ipcRenderer.on("download-queue-updated", handleQueueUpdate);
+    ipcRenderer.on("ehentai-wait-changed", handleEhWaitChanged);
 
     // 초기 큐 로드
     fetchQueue();
+    void fetchEhWait();
   };
 
   // 정리
@@ -189,6 +256,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
     users -= 1;
     if (users > 0) return;
     ipcRenderer.off("download-queue-updated", handleQueueUpdate);
+    ipcRenderer.off("ehentai-wait-changed", handleEhWaitChanged);
   };
 
   return {
@@ -205,6 +273,10 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
     failedDownloads,
     pausedDownloads,
     activeQueueCount,
+    ehWait,
+    ehLimits,
+    isEhLimitsLoading,
+    hasEhentaiItems,
 
     // 액션
     fetchQueue,
@@ -215,6 +287,8 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
     resumeDownload,
     retryDownload,
     clearCompleted,
+    refreshEhLimits,
+    resumeEhentaiNow,
     initialize,
     cleanup,
   };

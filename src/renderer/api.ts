@@ -7,10 +7,15 @@ import type {
   BookInfoFields,
   BookInfoFile,
   DeleteDuplicatesResult,
+  EhConnectionStatus,
+  EhLimits,
+  EhOriginalsPause,
+  EhWaitState,
   FilterParams,
   IpcChannels,
   Preset,
   TypedIpcRenderer,
+  UnifiedSearchPage,
   UpdateCheckResult,
 } from "../types/ipc";
 
@@ -798,5 +803,85 @@ export async function refreshSubscriptions() {
   const result = await ipcRenderer.invoke("refresh-subscriptions");
   if (!result.success) {
     throw new Error(result.error || "구독을 새로고침하지 못했습니다.");
+  }
+}
+
+// e-hentai API
+export async function setEhentaiCookie(raw: string): Promise<void> {
+  const result = await ipcRenderer.invoke("set-ehentai-cookie", raw);
+  if (!result.success) {
+    throw new Error(result.error || "쿠키를 저장하지 못했습니다.");
+  }
+}
+
+export async function getEhentaiStatus(): Promise<{ hasCookie: boolean }> {
+  const result = await ipcRenderer.invoke("get-ehentai-status");
+  if (result.success && result.data) {
+    return result.data;
+  } else {
+    throw new Error("ExHentai 상태를 불러오지 못했습니다.");
+  }
+}
+
+export async function checkEhentaiConnection(): Promise<EhConnectionStatus> {
+  const result = await ipcRenderer.invoke("check-ehentai-connection");
+  if (result.success && result.data) {
+    return result.data;
+  } else {
+    throw new Error(result.error || "연결을 확인하지 못했습니다.");
+  }
+}
+
+export async function searchUnified(
+  params: IpcChannels["search-unified"]["request"],
+): Promise<UnifiedSearchPage> {
+  const result = await ipcRenderer.invoke("search-unified", params);
+  if (result.success && result.data) {
+    return result.data;
+  } else {
+    throw new Error(result.error || "통합 검색에 실패했습니다.");
+  }
+}
+
+export async function getEhentaiLimits(): Promise<EhLimits> {
+  const result = await ipcRenderer.invoke("get-ehentai-limits");
+  if (result.success && result.data) {
+    return result.data;
+  } else {
+    throw new Error(result.error || "ExHentai 한도를 불러오지 못했습니다.");
+  }
+}
+
+export async function getEhentaiWait(): Promise<EhWaitState> {
+  const result = await ipcRenderer.invoke("get-ehentai-wait");
+  if (result.success && result.data) {
+    return result.data;
+  } else {
+    throw new Error(
+      result.error || "ExHentai 대기 상태를 불러오지 못했습니다.",
+    );
+  }
+}
+
+export async function resumeEhentaiNow(): Promise<void> {
+  const result = await ipcRenderer.invoke("resume-ehentai-now");
+  if (!result.success) {
+    throw new Error(result.error || "ExHentai 다운로드를 재개하지 못했습니다.");
+  }
+}
+
+export async function getEhentaiOriginalsPause(): Promise<EhOriginalsPause> {
+  const result = await ipcRenderer.invoke("get-ehentai-originals-pause");
+  if (result.success && result.data) {
+    return result.data;
+  } else {
+    throw new Error(result.error || "원본 쉬는 중 상태를 불러오지 못했습니다.");
+  }
+}
+
+export async function resumeEhentaiOriginalsNow(): Promise<void> {
+  const result = await ipcRenderer.invoke("resume-ehentai-originals-now");
+  if (!result.success) {
+    throw new Error(result.error || "원본 쉬는 중을 해제하지 못했습니다.");
   }
 }

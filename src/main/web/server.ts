@@ -3,6 +3,8 @@ import fs from "fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "http";
 import path from "path";
 import type { MobileRoute } from "../../types/ipc.js";
+import { ehGalleryThumbs } from "../services/ehentai/galleryThumbs.js";
+import { ehRemotePages } from "../services/ehentai/remotePages.js";
 import { remotePages } from "../services/hitomi/remotePages.js";
 import { serveBookPage } from "../utils/bookPage.js";
 import { imageMimeType } from "../utils/imageFiles.js";
@@ -394,6 +396,25 @@ export function startWebServer(
           await remotePages.servePage(
             Number(remoteMatch[1]),
             Number(remoteMatch[2]),
+          ),
+        );
+      }
+      const ehMatch = /^\/media\/page\/ehentai\/(\d+)\/(\d+)$/.exec(pathname);
+      if (ehMatch) {
+        return sendPage(
+          res,
+          await ehRemotePages.servePage(Number(ehMatch[1]), Number(ehMatch[2])),
+        );
+      }
+      const ehThumbMatch = /^\/media\/page\/ehentai-thumb\/(\d+)\/(\d+)$/.exec(
+        pathname,
+      );
+      if (ehThumbMatch) {
+        return sendPage(
+          res,
+          await ehGalleryThumbs.serveThumb(
+            Number(ehThumbMatch[1]),
+            Number(ehThumbMatch[2]),
           ),
         );
       }

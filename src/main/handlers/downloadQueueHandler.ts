@@ -11,6 +11,24 @@ import { console } from "../main.js";
 import { broadcast } from "../utils/broadcast.js";
 import { hitomi } from "../services/hitomi/client.js";
 import { toDownloadNameSource } from "../services/hitomi/gallery.js";
+import {
+  buildEhDownloadPath,
+  downloadEhGallery,
+  EH_COOKIE_EXPIRED_MESSAGE,
+  type EhDownloadResult,
+} from "../services/ehentai/download.js";
+import {
+  isEhWaiting,
+  restoreEhWait,
+  setEhWaitResumeListener,
+} from "../services/ehentai/ehWait.js";
+import { fetchEhGalleryDto } from "../services/ehentai/gdata.js";
+import { getEhClient } from "../services/ehentai/session.js";
+import {
+  getEhToken,
+  parseEhSourceKey,
+  toEhSourceKey,
+} from "../services/ehentai/tokens.js";
 import { buildGalleryDownloadPath } from "../utils/index.js";
 import { store as configStore } from "./configHandler.js";
 import { handleDownloadGallery } from "./downloaderHandler.js";
@@ -19,6 +37,83 @@ import { handleDownloadGallery } from "./downloaderHandler.js";
 let isProcessingQueue = false;
 let currentDownloadId: number | null = null;
 let shouldCancelCurrentDownload = false; // 현재 다운로드 취소 플래그
+
+const EHENTAI = "ehentai";
+
+/** EX가 쉬는 중이면 EX 행은 대기 상태 그대로 두고 건너뛴다 */
+const pendingRows = () => {
+  const query = db<DownloadQueueItem>("DownloadQueue").where(
+    "status",
+    "pending",
+  );
+  return isEhWaiting() ? query.whereNot("source", EHENTAI) : query;
+};
+
+/** 큐 행의 다운로드 폴더. 받는 쪽과 같은 함수로 계산해야 지울 때 엇갈리지 않는다 */
+const resolveGalleryDownloadPath = async (
+  item: DownloadQueueItem,
+): Promise<string> => {
+  if (item.source === EHENTAI) {
+    const key = parseEhSourceKey(item.source_key);
+    if (!key)
+      throw new Error(
+        `ExHentai 항목 키가 올바르지 않습니다: ${item.source_key}`,
+      );
+    const dto = await fetchEhGalleryDto(getEhClient(), key.gid, key.token);
+    return buildEhDownloadPath(item.download_path, dto);
+  }
+
+  const gallery = await hitomi.galleries.retrieve(Number(item.source_key));
+  const downloadPattern = configStore.get(
+    "downloadPattern",
+    "[%artist%] %title% (%id%)",
+  ) as string;
+  const capitalizeNames = configStore.get("capitalizeNames", false) as boolean;
+  return buildGalleryDownloadPath(
+    item.download_path,
+    toDownloadNameSource(gallery),
+    downloadPattern,
+    { capitalizeNames },
+  );
+};
+
+/** 행의 소스에 맞는 다운로드를 돌린다 */
+const downloadQueueItem = async (
+  item: DownloadQueueItem,
+): Promise<EhDownloadResult> => {
+  const shouldCancel = () => shouldCancelCurrentDownload;
+
+  if (item.source === EHENTAI) {
+    const key = parseEhSourceKey(item.source_key);
+    if (!key) {
+      return {
+        success: false,
+        error: `ExHentai 항목 키가 올바르지 않습니다: ${item.source_key}`,
+      };
+    }
+    return downloadEhGallery({
+      gid: key.gid,
+      token: key.token,
+      downloadPath: item.download_path,
+      queueId: item.id,
+      shouldCancel,
+    });
+  }
+
+  return handleDownloadGallery({
+    galleryId: Number(item.source_key),
+    downloadPath: item.download_path,
+    queueId: item.id,
+    shouldCancel,
+  });
+};
+
+/** 쿠키가 만료되면 남은 EX 항목도 같은 이유로 멈춘다. 자동으로 다시 시도하지 않는다 */
+const failPendingEhItems = async (message: string) => {
+  await db("DownloadQueue")
+    .where({ status: "pending", source: EHENTAI })
+    .update({ status: "failed", error_message: message });
+};
 
 /**
  * 삭제된 폴더의 부모를 루트 방향으로 거슬러 올라가며 완전히 빈 폴더만 제거합니다.
@@ -72,10 +167,28 @@ export const handleAddToDownloadQueue = async (
   params: IpcChannels["add-to-download-queue"]["request"],
 ) => {
   try {
-    const sourceKey = params.sourceKey ?? String(params.galleryId);
+    const source = params.source ?? "hitomi";
+    let sourceKey = params.sourceKey ?? String(params.galleryId);
+
+    if (source === EHENTAI) {
+      const token =
+        params.galleryId !== undefined ? getEhToken(params.galleryId) : null;
+      const key =
+        params.sourceKey ??
+        (token && params.galleryId !== undefined
+          ? toEhSourceKey(params.galleryId, token)
+          : null);
+      if (!key || !parseEhSourceKey(key)) {
+        return {
+          success: false,
+          error: "ExHentai 갤러리 토큰을 찾지 못했습니다. 다시 검색해 주세요.",
+        };
+      }
+      sourceKey = key;
+    }
 
     const existing = await db("DownloadQueue")
-      .where("source_key", sourceKey)
+      .where({ source, source_key: sourceKey })
       .first();
 
     // 완료 행은 책을 지워도 남는 기록이라 다시 받기를 막으면 안 된다.
@@ -115,6 +228,7 @@ export const handleAddToDownloadQueue = async (
         });
     } else {
       [id] = await db("DownloadQueue").insert({
+        source,
         source_key: sourceKey,
         ...fields,
       });
@@ -164,26 +278,7 @@ export const handleRemoveFromDownloadQueue = async (queueId: number) => {
 
     if (shouldDeleteFiles && item.download_path) {
       try {
-        const gallery = await hitomi.galleries.retrieve(
-          Number(item.source_key),
-        );
-
-        const downloadPattern = configStore.get(
-          "downloadPattern",
-          "[%artist%] %title% (%id%)",
-        ) as string;
-        const capitalizeNames = configStore.get(
-          "capitalizeNames",
-          false,
-        ) as boolean;
-
-        // 다운로드 쪽과 반드시 동일한 경로가 나와야 하므로 같은 함수를 씁니다.
-        const galleryDownloadPath = buildGalleryDownloadPath(
-          item.download_path,
-          toDownloadNameSource(gallery),
-          downloadPattern,
-          { capitalizeNames },
-        );
+        const galleryDownloadPath = await resolveGalleryDownloadPath(item);
 
         if (galleryDownloadPath) {
           // 폴더 삭제
@@ -417,8 +512,7 @@ async function processDownloadQueue() {
   try {
     while (true) {
       // pending 상태인 다음 항목 가져오기
-      const nextItem = await db<DownloadQueueItem>("DownloadQueue")
-        .where("status", "pending")
+      const nextItem = await pendingRows()
         .orderBy("priority", "desc")
         .orderBy("added_at", "asc")
         .first();
@@ -435,18 +529,22 @@ async function processDownloadQueue() {
       await updateQueueItemStatus(nextItem.id, "downloading");
 
       try {
-        const result = await handleDownloadGallery({
-          galleryId: Number(nextItem.source_key),
-          downloadPath: nextItem.download_path,
-          queueId: nextItem.id, // 큐 ID 전달
-          shouldCancel: () => shouldCancelCurrentDownload, // 취소 확인 함수
-        });
+        const result = await downloadQueueItem(nextItem);
 
         // 성공을 먼저 본다. 마지막 장이나 압축 중에 누른 일시정지는 다운로드를
         // 멈추지 못하므로, 플래그만 보고 paused로 적으면 끝난 책이 미완료로 남아
         // 큐에서 뺄 때 파일까지 지워진다
         if (result.success) {
           await updateQueueItemStatus(nextItem.id, "completed");
+        } else if (result.waiting) {
+          // 진행률은 그대로 두고 대기로 돌린다. EX 쉬는 중이 끝나면 이어받는다
+          await updateQueueItemStatus(nextItem.id, "pending");
+        } else if (result.stopAllEh) {
+          await updateQueueItemStatus(nextItem.id, "failed", {
+            errorMessage: result.error,
+          });
+          await failPendingEhItems(result.error ?? EH_COOKIE_EXPIRED_MESSAGE);
+          broadcastQueueUpdate();
         } else if (shouldCancelCurrentDownload || result.paused) {
           await updateQueueItemStatus(nextItem.id, "paused");
         } else {
@@ -493,11 +591,10 @@ async function processDownloadQueue() {
     currentDownloadId = null;
     shouldCancelCurrentDownload = false;
 
-    // 에러 발생 후 대기 중인 항목이 있는지 확인하고 자동 재시작
+    // 에러 발생 후 대기 중인 항목이 있는지 확인하고 자동 재시작.
+    // 쉬는 중인 EX 행까지 세면 5초마다 헛바퀴를 돈다. 그 행은 대기가 풀릴 때 다시 돈다
     try {
-      const hasPending = await db<DownloadQueueItem>("DownloadQueue")
-        .where("status", "pending")
-        .first();
+      const hasPending = await pendingRows().first();
 
       if (hasPending) {
         // 5초 후 재시작
@@ -509,6 +606,11 @@ async function processDownloadQueue() {
       console.error("[DownloadQueue] 대기 항목 확인 실패:", error);
     }
   }
+}
+
+/** 처리 중이 아니면 큐를 다시 돌린다 */
+export function kickDownloadQueue() {
+  if (!isProcessingQueue) processDownloadQueue();
 }
 
 /**
@@ -528,6 +630,10 @@ export async function initializeDownloadQueue() {
     await db("DownloadQueue")
       .where("status", "downloading")
       .update({ status: "pending" });
+
+    // 지난 실행에서 들어간 EX 쉬는 중을 되살린다. 이미 지났으면 바로 풀린다
+    setEhWaitResumeListener(kickDownloadQueue);
+    restoreEhWait();
 
     // 큐 처리 시작
     processDownloadQueue();

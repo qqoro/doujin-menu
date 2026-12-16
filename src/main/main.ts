@@ -54,7 +54,17 @@ import {
   parseRemotePagePath,
   REMOTE_PAGE_HOST,
 } from "./services/hitomi/remotePageService.js";
+import { ehRemotePages } from "./services/ehentai/remotePages.js";
+import { EH_REMOTE_PAGE_HOST } from "./services/ehentai/remotePageService.js";
+import { EH_THUMB_HOST } from "./services/ehentai/galleryThumbService.js";
+import { ehGalleryThumbs } from "./services/ehentai/galleryThumbs.js";
+import { ehSubscriptionSource } from "./services/ehentai/subscriptionSource.js";
+import { setExSubscriptionSource } from "./services/subscription/subscriptionPoller.js";
 import { captureIpcHandlers } from "./web/ipcRegistry.js";
+import {
+  registerEhentaiHandlers,
+  restoreEhCookies,
+} from "./handlers/ehentaiHandler.js";
 import {
   initMobileWeb,
   registerMobileWebHandlers,
@@ -72,6 +82,10 @@ export const console = log;
 if (process.env.NODE_ENV === "development") {
   app.commandLine.appendSwitch("remote-debugging-port", "9222");
 }
+
+// e-hentai.org로 가는 TCP 연결은 SNI 필터에 끊긴다. QUIC(UDP)는 통과하므로
+// 처음부터 HTTP/3로 붙게 한다. ready 이전에 걸어야 적용된다
+app.commandLine.appendSwitch("origin-to-force-quic-on", "e-hentai.org:443");
 
 // 앱이 중복으로 켜지지 않도록 방지
 const gotTheLock = app.requestSingleInstanceLock();
@@ -296,6 +310,16 @@ app.whenReady().then(async () => {
       if (!target) return new Response("Invalid URL", { status: 400 });
       return remotePages.servePage(target.galleryId, target.pageIndex);
     }
+    if (url.hostname === EH_REMOTE_PAGE_HOST) {
+      const target = parseRemotePagePath(url.pathname);
+      if (!target) return new Response("Invalid URL", { status: 400 });
+      return ehRemotePages.servePage(target.galleryId, target.pageIndex);
+    }
+    if (url.hostname === EH_THUMB_HOST) {
+      const target = parseRemotePagePath(url.pathname);
+      if (!target) return new Response("Invalid URL", { status: 400 });
+      return ehGalleryThumbs.serveThumb(target.galleryId, target.pageIndex);
+    }
     const bookId = parseInt(url.hostname); // URL의 호스트 부분을 bookId로 사용
     const pageIndex = parseInt(url.pathname.substring(1)); // URL의 경로 부분을 페이지 인덱스로 사용 (선행 / 제거)
     return serveBookPage(bookId, pageIndex);
@@ -322,6 +346,12 @@ app.whenReady().then(async () => {
   registerWindowHandlers(mainWindow, createViewerWindow, viewerWindows);
   registerSubscriptionHandlers(mainWindow);
   registerMobileWebHandlers();
+  registerEhentaiHandlers();
+  setExSubscriptionSource(ehSubscriptionSource);
+  // 큐가 EX 항목을 쿠키 없이 시작하지 않도록 큐 초기화보다 먼저 끝낸다
+  await restoreEhCookies().catch((error) =>
+    console.error("[ehentai] 쿠키 복원 실패:", error),
+  );
 
   const userData = app.getPath("userData");
   initMobileWeb(

@@ -4,6 +4,11 @@ import Store from "electron-store";
 import { existsSync } from "fs";
 import fs from "fs/promises";
 import path from "path";
+import type {
+  DownloaderSources,
+  EhOriginalsMode,
+  EhWaitReason,
+} from "../../types/ipc.js";
 import db, { closeDbConnection } from "../db/index.js";
 import { broadcast } from "../utils/broadcast.js";
 import { isPathUnder, whereUnderPath } from "../utils/libraryPath.js";
@@ -65,6 +70,7 @@ export interface Config {
   compressFormat?: "cbz" | "zip";
   downloaderBlacklistTags?: string[]; // 다운로더 검색에서 제외할 태그 (예: ["male:yaoi"])
   downloaderPopularity?: "" | "day" | "week" | "month" | "year"; // 인기 작품만 필터
+  downloaderSources?: DownloaderSources; // 다운로더 검색 소스. 둘 다 켜면 두 목록을 섞는다
   subscriptionEnabled?: boolean; // 구독 신작 확인 (앱이 켜져 있는 동안 1시간마다)
   capitalizeNames?: boolean; // 작가·그룹명 첫 글자 대문자 변환
   libraryViewSettings?: LibraryViewSettings;
@@ -97,6 +103,11 @@ export interface Config {
   mobileWebPort?: number;
   mobileWebUrl?: string; // Tailscale 대신 쓸 접속 주소 (빈 값이면 Tailscale)
   mobileWebLanAddress?: string; // 와이파이 QR에 쓸 PC 주소 (빈 값이면 첫 후보)
+  ehentaiCookie?: string; // 사용자가 붙여 넣은 e-hentai 로그인 쿠키 원문 (PC 전용)
+  ehentaiOriginalsMode?: EhOriginalsMode;
+  ehentaiOriginalsPausedUntil?: number | null; // 원본 쉬는 중 종료 시각(ms). null이면 쉬지 않음
+  ehentaiWaitUntil?: number | null; // EX 쉬는 중 종료 시각(ms). null이면 쉬지 않음
+  ehentaiWaitReason?: EhWaitReason | null;
 }
 
 const defaults: Config = {
@@ -118,6 +129,7 @@ const defaults: Config = {
   compressFormat: "cbz",
   downloaderBlacklistTags: [],
   downloaderPopularity: "",
+  downloaderSources: { hitomi: true, ex: false },
   subscriptionEnabled: true,
   capitalizeNames: false,
   libraryViewSettings: {
@@ -159,6 +171,11 @@ const defaults: Config = {
   mobileWebPort: 47900,
   mobileWebUrl: "",
   mobileWebLanAddress: "",
+  ehentaiCookie: "",
+  ehentaiOriginalsMode: "free",
+  ehentaiOriginalsPausedUntil: null,
+  ehentaiWaitUntil: null,
+  ehentaiWaitReason: null,
 };
 
 export const store = new Store<Config>({

@@ -3,8 +3,8 @@ import SmartSearchInput from "@/components/common/SmartSearchInput.vue";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
-  PopoverTrigger,
 } from "@/components/ui/popover";
 import { BLACKLIST_TYPES, parseBlacklistInput } from "@/lib/blacklistTag";
 import { tagTone, toTagParts } from "@/lib/tagBadge";
@@ -20,7 +20,8 @@ const emit = defineEmits<{
   "update:modelValue": [tags: string[]];
 }>();
 
-const isOpen = ref(false);
+/** 여는 버튼은 따로 없다. 기본 슬롯(필터 버튼)에 붙어 열리고, 여닫기는 부모가 정한다 */
+const isOpen = defineModel<boolean>("open", { default: false });
 const input = ref("");
 const error = ref("");
 
@@ -78,24 +79,10 @@ const removeTag = (entry: string) => {
 </script>
 
 <template>
-  <Popover :open="isOpen" @update:open="isOpen = $event">
-    <PopoverTrigger as-child>
-      <button
-        type="button"
-        class="text-muted-foreground hover:bg-muted inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dashed px-3 text-xs leading-none"
-        :title="
-          modelValue.length > 0
-            ? modelValue.join(', ')
-            : '검색 결과에서 제외할 태그를 등록합니다'
-        "
-      >
-        <Icon icon="solar:forbidden-circle-bold-duotone" class="h-3.5 w-3.5" />
-        <template v-if="modelValue.length > 0">
-          차단 태그 {{ modelValue.length }}개 적용 중
-        </template>
-        <template v-else> 차단 태그 </template>
-      </button>
-    </PopoverTrigger>
+  <Popover v-model:open="isOpen">
+    <PopoverAnchor class="inline-flex">
+      <slot />
+    </PopoverAnchor>
 
     <!-- PopoverContent 자체가 flex-col + gap이라 여기서 간격을 또 주지 않습니다 -->
     <PopoverContent class="w-80" align="start">

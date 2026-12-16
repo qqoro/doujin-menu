@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PageImage from "@/components/common/PageImage.vue";
 import PageLightbox from "@/components/common/PageLightbox.vue";
+import UpgradingImage from "@/components/common/UpgradingImage.vue";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { usePreviewViewMode } from "@/composables/usePreviewViewMode";
@@ -31,10 +32,17 @@ const props = withDefaults(
     /** 대상이 선택되어 있는지. false면 안내 문구만 그린다 */
     hasTarget?: boolean;
     emptyMessage?: string;
+    /** 대상은 있는데 보여 줄 페이지가 없을 때의 문구 */
+    noPagesMessage?: string;
     /** 가로 스크롤 휠 배속 */
     scrollSpeed?: number;
     /** 페이지를 못 받았을 때 다시 받는 횟수. 원격 페이지에만 준다 */
     imageRetries?: number;
+    /**
+     * 크게 보기에서 쓸 큰 이미지. urls가 썸네일일 때만 준다. 썸네일을 늘려
+     * 먼저 보여 주고 큰 이미지가 오면 바꾼다
+     */
+    lightboxUrls?: string[];
   }>(),
   {
     imageRetries: 0,
@@ -43,6 +51,7 @@ const props = withDefaults(
     error: null,
     hasTarget: true,
     emptyMessage: "선택된 항목이 없습니다.",
+    noPagesMessage: "미리보기 이미지가 없습니다.",
     scrollSpeed: 1,
   },
 );
@@ -290,7 +299,7 @@ onUnmounted(() => {
             v-else
             class="text-muted-foreground flex h-full items-center justify-center"
           >
-            <p>미리보기 이미지가 없습니다.</p>
+            <p>{{ noPagesMessage }}</p>
           </div>
         </div>
       </div>
@@ -306,7 +315,14 @@ onUnmounted(() => {
         @close="lightboxIndex = null"
       >
         <template #default="{ url, index }">
+          <UpgradingImage
+            v-if="lightboxUrls?.[index]"
+            :thumb="url"
+            :full="lightboxUrls[index]"
+            :alt="`Page ${index + 1}`"
+          />
           <PageImage
+            v-else
             :src="url"
             :alt="`Page ${index + 1}`"
             placeholder-class="h-full"

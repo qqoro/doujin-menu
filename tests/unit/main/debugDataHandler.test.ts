@@ -76,6 +76,13 @@ describe("buildSettingsDump", () => {
     );
     expect(dump).toEqual({ theme: "dark" });
   });
+
+  it("e-hentai 쿠키도 뺀다", () => {
+    const dump = JSON.parse(
+      buildSettingsDump({ theme: "dark", ehentaiCookie: "secret" }),
+    );
+    expect(dump).toEqual({ theme: "dark" });
+  });
 });
 
 describe("writeDebugArchive", () => {

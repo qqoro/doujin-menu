@@ -27,6 +27,31 @@ vi.mock("../../../../src/main/services/hitomi/remotePages.js", () => ({
   },
 }));
 
+vi.mock("../../../../src/main/services/ehentai/galleryThumbs.js", () => ({
+  ehGalleryThumbs: {
+    serveThumb: vi.fn(
+      async (gid: number, pageIndex: number) =>
+        new Response(new Uint8Array([gid % 256, pageIndex, 0x7]), {
+          headers: { "Content-Type": "image/webp" },
+        }),
+    ),
+  },
+}));
+
+vi.mock("../../../../src/main/services/ehentai/remotePages.js", () => ({
+  ehRemotePages: {
+    servePage: vi.fn(
+      async (gid: number, pageIndex: number) =>
+        new Response(new Uint8Array([gid % 256, pageIndex, 0xe]), {
+          headers: {
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "private, max-age=86400",
+          },
+        }),
+    ),
+  },
+}));
+
 import {
   captureIpcHandlers,
   resetIpcRegistryForTest,
@@ -310,6 +335,31 @@ describe("startWebServer", () => {
   it("원격 페이지도 연결된 기기만 받을 수 있다", async () => {
     const res = await fetch(`${base}/media/page/hitomi/300/4`);
     expect(res.status).toBe(401);
+    const eh = await fetch(`${base}/media/page/ehentai/300/4`);
+    expect(eh.status).toBe(401);
+    const thumb = await fetch(`${base}/media/page/ehentai-thumb/300/4`);
+    expect(thumb.status).toBe(401);
+  });
+
+  it("EX 미리보기 썸네일은 썸네일 서비스로 넘긴다", async () => {
+    const res = await fetch(`${base}/media/page/ehentai-thumb/300/4`, {
+      headers: { cookie: COOKIE },
+    });
+    expect(res.status).toBe(200);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(
+      new Uint8Array([300 % 256, 4, 0x7]),
+    );
+  });
+
+  it("EX 갤러리의 페이지는 EX 페이지 서비스로 넘긴다", async () => {
+    const res = await fetch(`${base}/media/page/ehentai/300/4?retry=1`, {
+      headers: { cookie: COOKIE },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(
+      new Uint8Array([300 % 256, 4, 0xe]),
+    );
   });
 
   it("허용 폴더의 파일은 내보내고 밖의 파일은 404", async () => {

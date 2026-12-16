@@ -4,7 +4,7 @@ import { watchDebounced } from "@vueuse/core";
 import { defineStore } from "pinia";
 import { computed, markRaw, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
-import { remotePageUrls } from "@/lib/remotePage";
+import { ehRemotePageUrls, remotePageUrls } from "@/lib/remotePage";
 import { createWebtoonScroller } from "@/lib/webtoonScroll";
 import type { FilterParams, GalleryDto } from "../../types/ipc";
 import {
@@ -26,6 +26,7 @@ export const useViewerStore = defineStore("viewer", () => {
    */
   const gallery = ref<GalleryDto | null>(null);
   const galleryId = ref<number | null>(null);
+  const gallerySource = ref<"hitomi" | "ehentai" | null>(null);
   /** 갤러리 페이지별 크기. 받기 전에 자리 높이를 잡는 데 쓴다 */
   const pageSizes = ref<{ width: number; height: number }[]>([]);
   const filterParams = ref<FilterParams | null>(null);
@@ -581,6 +582,7 @@ export const useViewerStore = defineStore("viewer", () => {
     bookId.value = null;
     gallery.value = null;
     galleryId.value = null;
+    gallerySource.value = null;
     pageSizes.value = [];
     bookTitle.value = null;
     pagePaths.value = [];
@@ -685,8 +687,59 @@ export const useViewerStore = defineStore("viewer", () => {
   }
 
   /** 받지 않은 히토미 갤러리를 연다. 주소는 부르는 쪽(라우트)이 이미 맞춰 둔다 */
-  async function loadGallery(_galleryId: number) {
-    if (galleryId.value === _galleryId && pagePaths.value.length > 0) {
+  function loadGallery(_galleryId: number) {
+    return openRemoteGallery(_galleryId, "hitomi", async () => {
+      const [details, sizes] = await Promise.all([
+        ipcRenderer.invoke("get-gallery-details", _galleryId),
+        ipcRenderer.invoke("get-gallery-page-sizes", _galleryId),
+      ]);
+      if (!details.success || !details.data) {
+        throw new Error(details.error || "갤러리 정보를 가져오지 못했습니다.");
+      }
+      return {
+        dto: details.data,
+        // 크기를 못 받아도 볼 수는 있다. 자리 높이만 어림값이 된다
+        sizes: sizes.success ? (sizes.data ?? []) : [],
+        urls: remotePageUrls(_galleryId, details.data.pageCount),
+      };
+    });
+  }
+
+  /**
+   * 히토미에 없는 EX 갤러리를 연다. EX는 페이지 크기를 미리 주지 않아
+   * 웹툰 모드는 로컬 책처럼 2:3 자리로 시작한다
+   */
+  function loadEhGallery(gid: number, token: string) {
+    return openRemoteGallery(gid, "ehentai", async () => {
+      const details = await ipcRenderer.invoke("get-ehentai-gallery", {
+        gid,
+        token,
+      });
+      if (!details.success || !details.data) {
+        throw new Error(details.error || "갤러리 정보를 가져오지 못했습니다.");
+      }
+      return {
+        dto: details.data,
+        sizes: [],
+        urls: ehRemotePageUrls(gid, details.data.pageCount),
+      };
+    });
+  }
+
+  async function openRemoteGallery(
+    _galleryId: number,
+    source: "hitomi" | "ehentai",
+    fetchGallery: () => Promise<{
+      dto: GalleryDto;
+      sizes: { width: number; height: number }[];
+      urls: string[];
+    }>,
+  ) {
+    if (
+      galleryId.value === _galleryId &&
+      gallerySource.value === source &&
+      pagePaths.value.length > 0
+    ) {
       return;
     }
 
@@ -704,32 +757,27 @@ export const useViewerStore = defineStore("viewer", () => {
     is_favorite.value = false;
     gallery.value = null;
     galleryId.value = _galleryId;
+    gallerySource.value = source;
     pageSizes.value = [];
     pagePaths.value = [];
     totalPages.value = 0;
     currentPage.value = 1;
 
     // 응답을 기다리는 사이 다른 작품을 열었으면 그 응답은 버린다
-    const isStale = () => galleryId.value !== _galleryId;
+    const isStale = () =>
+      galleryId.value !== _galleryId || gallerySource.value !== source;
 
     try {
-      const [details, sizes] = await Promise.all([
-        ipcRenderer.invoke("get-gallery-details", _galleryId),
-        ipcRenderer.invoke("get-gallery-page-sizes", _galleryId),
-      ]);
+      const { dto, sizes, urls } = await fetchGallery();
       if (isStale()) return;
-      if (!details.success || !details.data) {
-        throw new Error(details.error || "갤러리 정보를 가져오지 못했습니다.");
-      }
 
-      gallery.value = details.data;
-      // 크기를 못 받아도 볼 수는 있다. 자리 높이만 어림값이 된다
-      pageSizes.value = sizes.success ? (sizes.data ?? []) : [];
-      pagePaths.value = remotePageUrls(_galleryId, details.data.pageCount);
+      gallery.value = dto;
+      pageSizes.value = sizes;
+      pagePaths.value = urls;
       totalPages.value = pagePaths.value.length;
-      bookTitle.value = details.data.title.display;
+      bookTitle.value = dto.title.display;
 
-      switchToWebtoonIfTagged(details.data.tags.map((tag) => tag.name));
+      switchToWebtoonIfTagged(dto.tags.map((tag) => tag.name));
     } catch (e) {
       if (isStale()) return;
       error.value = (e as Error).message || "Failed to load gallery.";
@@ -778,6 +826,7 @@ export const useViewerStore = defineStore("viewer", () => {
     pageRestored = false;
     gallery.value = null;
     galleryId.value = null;
+    gallerySource.value = null;
     pageSizes.value = [];
     if (_filterParams) {
       filterParams.value = _filterParams;
@@ -900,6 +949,7 @@ export const useViewerStore = defineStore("viewer", () => {
     leftPage,
     rightPage,
     loadGallery,
+    loadEhGallery,
     bookTitle,
     pagePaths,
     currentPage,

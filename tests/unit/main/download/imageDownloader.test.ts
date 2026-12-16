@@ -154,6 +154,47 @@ describe("이미지 다운로드 루프", () => {
 
     expect(progress).toEqual([1, 2]);
   });
+
+  it("응답이 이미지 형식을 밝히면 그 확장자로 저장한다", async () => {
+    // EX는 주소만으로 형식을 모른다(원본 png, 리샘플 webp)
+    await downloadImages({
+      urls: ["ehentai-page:1", "ehentai-page:2"],
+      targetDir,
+      retryDelay: noDelay,
+      fetchImpl: async (input) =>
+        new Response(Buffer.from("x"), {
+          status: 200,
+          headers: {
+            "content-type": String(input).endsWith("1")
+              ? "image/jpeg"
+              : "image/png",
+          },
+        }),
+    });
+
+    expect((await readdir(targetDir)).sort()).toEqual([
+      "000001.jpg",
+      "000002.png",
+    ]);
+  });
+
+  it("이어받기는 확장자가 달라도 받은 장으로 친다", async () => {
+    await writeFile(path.join(targetDir, "000001.png"), "기존");
+    const fetchImpl = vi.fn(async () => okResponse());
+
+    await downloadImages({
+      urls: ["https://x/a.webp", "https://x/b.webp"],
+      targetDir,
+      retryDelay: noDelay,
+      fetchImpl,
+    });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect((await readdir(targetDir)).sort()).toEqual([
+      "000001.png",
+      "000002.webp",
+    ]);
+  });
 });
 
 describe("서명 URL 만료 대응", () => {
