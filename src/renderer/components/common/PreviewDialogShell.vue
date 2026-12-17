@@ -117,7 +117,8 @@ const handleWheelScroll = (event: WheelEvent) => {
 };
 
 const scrollContainer = ref<HTMLElement | null>(null);
-const gridContainer = ref<HTMLElement | null>(null);
+/** 그리드 모드에서 정보 패널과 그리드를 함께 스크롤하는 영역 */
+const bodyContainer = ref<HTMLElement | null>(null);
 const imageRefs = ref<HTMLElement[]>([]);
 const loadedImages = ref<Set<number>>(new Set());
 let observer: IntersectionObserver | null = null;
@@ -133,11 +134,14 @@ const disconnectObserver = () => {
  * root를 전역 셀렉터가 아니라 템플릿 ref로 잡는다. 셀렉터로 찾으면 미리보기
  * 다이얼로그가 둘 이상 마운트됐을 때 남의 컨테이너를 root로 물어 엉뚱한 칸이
  * 로드된다.
+ *
+ * root는 실제로 스크롤되는 요소여야 한다. 스크롤되지 않는 그리드 자체를 root로
+ * 잡으면 모든 칸이 root 안에 들어 있어 열자마자 전 페이지를 받는다.
+ * rootMargin으로 보이는 범위의 절반만큼 앞뒤를 미리 받는다.
  */
 const initObserver = () => {
   disconnectObserver();
-  const root =
-    viewMode.value === "scroll" ? scrollContainer.value : gridContainer.value;
+  const isScroll = viewMode.value === "scroll";
 
   observer = new IntersectionObserver(
     (entries) => {
@@ -147,7 +151,11 @@ const initObserver = () => {
         if (index >= 0) loadedImages.value.add(index);
       });
     },
-    { root, rootMargin: "0px", threshold: 0.1 },
+    {
+      root: isScroll ? scrollContainer.value : bodyContainer.value,
+      rootMargin: isScroll ? "0px 50%" : "50% 0px",
+      threshold: 0,
+    },
   );
 
   imageRefs.value.forEach((element) => element && observer?.observe(element));
@@ -199,7 +207,13 @@ onUnmounted(() => {
     >
       <DialogTitle class="sr-only">{{ title || "책 정보" }}</DialogTitle>
 
-      <div v-if="hasTarget" class="flex flex-1 flex-col overflow-hidden">
+      <!-- 가로 보기는 높이를 꽉 채워야 해서 위쪽을 고정하고, 그리드는 전체가 함께 스크롤된다 -->
+      <div
+        v-if="hasTarget"
+        ref="bodyContainer"
+        class="flex min-h-0 flex-1 flex-col"
+        :class="viewMode === 'grid' ? 'overflow-y-auto' : 'overflow-hidden'"
+      >
         <slot name="info" />
 
         <div class="mb-2 flex items-center gap-2">
@@ -221,7 +235,10 @@ onUnmounted(() => {
           </ToggleGroup>
         </div>
 
-        <div class="flex-1 overflow-y-auto">
+        <div
+          class="flex-1"
+          :class="viewMode === 'grid' ? '' : 'min-h-0 overflow-y-auto'"
+        >
           <div v-if="isLoading" class="flex h-full items-center justify-center">
             <p class="text-muted-foreground">미리보기 이미지 불러오는 중...</p>
           </div>
@@ -268,7 +285,6 @@ onUnmounted(() => {
           <!-- 그리드 뷰 -->
           <div
             v-else-if="urls.length > 0 && viewMode === 'grid'"
-            ref="gridContainer"
             class="grid grid-cols-3 gap-2 rounded-md border p-2 sm:grid-cols-5"
           >
             <div
