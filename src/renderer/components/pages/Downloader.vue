@@ -1524,7 +1524,7 @@ useSearchPersistence(searchQuery, "downloader-search-query");
           </template>
           <div class="text-muted-foreground space-y-4 text-sm">
             <p>
-              이 화면에서는 Hitomi.la에서 작품을 검색하고 다운로드할 수
+              이 화면에서는 hitomi와 ExHentai에서 작품을 검색하고 다운로드할 수
               있습니다.
             </p>
             <h3 class="text-foreground text-base font-semibold">검색 팁</h3>
@@ -1556,6 +1556,21 @@ useSearchPersistence(searchQuery, "downloader-search-query");
                 <code>-female:guro</code>)
               </li>
               <li>여러 검색어를 공백으로 구분하여 조합할 수 있습니다.</li>
+              <li>
+                카드의 작가·태그를 클릭하면 검색어에 넣거나 빼고, 우클릭하면
+                제외 조건으로 넣거나 뺍니다.
+              </li>
+            </ul>
+            <h3 class="text-foreground text-base font-semibold">
+              이전 검색으로 이동
+            </h3>
+            <ul class="list-inside list-disc">
+              <li>
+                검색창 옆 화살표 버튼, <kbd>Alt</kbd>+<kbd>←</kbd> /
+                <kbd>Alt</kbd>+<kbd>→</kbd>, 마우스 옆 버튼으로 이전·다음 검색을
+                오갑니다.
+              </li>
+              <li>돌아가면 그 검색에서 보던 위치가 그대로 보입니다.</li>
             </ul>
             <h3 class="text-foreground text-base font-semibold">검색 소스</h3>
             <ul class="list-inside list-disc">
