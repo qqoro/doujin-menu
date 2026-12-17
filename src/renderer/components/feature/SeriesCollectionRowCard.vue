@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import type { SeriesMatchGrade } from "../../../types/ipc";
 import { toMediaUrl } from "@/lib/mediaUrl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@iconify/vue";
+import { seriesGradeBadge } from "@/lib/seriesGrade";
 import { computed } from "vue";
 import RowCardShell from "./parts/RowCardShell.vue";
 import SeriesDeleteButton from "./parts/SeriesDeleteButton.vue";
@@ -15,7 +17,7 @@ interface Props {
     cover_image: string | null;
     is_auto_generated: boolean;
     is_manually_edited: boolean;
-    confidence_score: number;
+    match_grade: SeriesMatchGrade | null;
     book_count?: number;
   };
 }
@@ -32,12 +34,7 @@ const coverUrl = computed(() =>
     : "https://via.placeholder.com/256x384",
 );
 
-const confidenceLevel = computed(() => {
-  const score = props.series.confidence_score;
-  if (score >= 0.8) return { label: "신뢰도 높음", class: "bg-green-500/80" };
-  if (score >= 0.5) return { label: "신뢰도 중간", class: "bg-yellow-500/80" };
-  return { label: "신뢰도 낮음", class: "bg-red-500/80" };
-});
+const gradeBadge = computed(() => seriesGradeBadge(props.series));
 
 const creationType = computed(() => {
   if (props.series.is_manually_edited) return "수동";
@@ -62,12 +59,8 @@ const creationType = computed(() => {
       <div class="flex flex-wrap items-center gap-1">
         <Badge variant="secondary">{{ series.book_count || 0 }}권</Badge>
         <Badge variant="outline">{{ creationType }}</Badge>
-        <Badge
-          v-if="series.is_auto_generated"
-          class="text-white"
-          :class="confidenceLevel.class"
-        >
-          {{ confidenceLevel.label }}
+        <Badge v-if="gradeBadge" class="text-white" :class="gradeBadge.class">
+          {{ gradeBadge.label }}
         </Badge>
       </div>
     </template>

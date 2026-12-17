@@ -5,6 +5,7 @@ import { existsSync } from "fs";
 import fs from "fs/promises";
 import path from "path";
 import type {
+  SeriesRange,
   DownloaderSources,
   EhOriginalsMode,
   EhWaitReason,
@@ -40,7 +41,7 @@ export interface HistoryViewSettings {
 
 // 시리즈 감지 설정 타입
 export interface SeriesDetectionSettings {
-  minConfidence: number;
+  range: SeriesRange;
   minBooks: number;
 }
 
@@ -143,7 +144,7 @@ const defaults: Config = {
     offlineStatus: "all",
   },
   seriesDetectionSettings: {
-    minConfidence: 0.7,
+    range: "wide",
     minBooks: 2,
   },
   browseViewSettings: {

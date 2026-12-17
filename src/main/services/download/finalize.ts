@@ -1,9 +1,11 @@
 import { ZipArchive } from "archiver";
+import log from "electron-log";
 import { createWriteStream } from "fs";
 import fs from "fs/promises";
 import { pipeline } from "stream/promises";
 import { store as configStore } from "../../handlers/configHandler.js";
 import { scanFile } from "../bookScan/libraryScan.js";
+import { runSeriesJob } from "../seriesAssignment/runner.js";
 import { isPathUnder } from "../../utils/libraryPath.js";
 
 /**
@@ -44,6 +46,12 @@ export const finalizeDownload = async (downloadDir: string): Promise<void> => {
   );
 
   if (isDownloadedToLibrary) {
-    await scanFile(scanPath);
+    const newBookId = await scanFile(scanPath);
+    if (newBookId !== null) {
+      // 감지를 기다리느라 다음 다운로드가 늦어지지 않게 한다
+      runSeriesJob({ type: "assign", bookIds: [newBookId] }).catch((error) =>
+        log.error("[다운로드] 시리즈 감지 실패:", error),
+      );
+    }
   }
 };

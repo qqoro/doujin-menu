@@ -135,12 +135,12 @@ describe("useViewSettings", () => {
 
     sortBy.value = "book_count";
     await vi.advanceTimersByTimeAsync(500);
-    sortBy.value = "confidence_score";
+    sortBy.value = "match_grade";
     await vi.advanceTimersByTimeAsync(999);
     expect(savedSorts()).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(1);
-    expect(savedSorts()).toEqual(["confidence_score"]);
+    expect(savedSorts()).toEqual(["match_grade"]);
   });
 
   it("저장을 기다리는 사이 화면을 떠나면 그 순간 저장한다", async () => {

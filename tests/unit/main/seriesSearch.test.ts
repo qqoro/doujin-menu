@@ -57,7 +57,7 @@ const seedCollection = async (
     name,
     is_auto_generated: true,
     is_manually_edited: false,
-    confidence_score: 1,
+    match_grade: "certain",
     ...overrides,
   });
   return id as number;
@@ -97,6 +97,24 @@ describe("시리즈 검색", () => {
 
   afterAll(async () => {
     await db.destroy();
+  });
+
+  it("등급순은 수동, 확실, 보통, 느슨 순서다", async () => {
+    await seedCollection("느슨", { match_grade: "loose" });
+    await seedCollection("확실", { match_grade: "certain" });
+    await seedCollection("고친 것", {
+      match_grade: "loose",
+      is_manually_edited: true,
+    });
+    await seedCollection("보통", { match_grade: "likely" });
+
+    const result = await handleGetSeriesCollections({
+      sortBy: "match_grade",
+      sortOrder: "desc",
+    });
+    expect(
+      result.data?.collections.map((c: { name: string }) => c.name),
+    ).toEqual(["고친 것", "확실", "보통", "느슨"]);
   });
 
   it("group:으로 그 그룹의 책이 든 시리즈를 찾는다", async () => {

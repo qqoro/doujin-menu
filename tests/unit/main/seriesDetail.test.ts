@@ -54,7 +54,7 @@ const seedCollection = async () => {
     name: "테스트 시리즈",
     is_auto_generated: false,
     is_manually_edited: true,
-    confidence_score: 1,
+    match_grade: "certain",
   });
   return id;
 };

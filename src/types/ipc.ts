@@ -98,6 +98,12 @@ export interface BookHistory {
   cover_path?: string;
 }
 
+/** 자동으로 찾은 시리즈가 얼마나 확실한지: 확실 / 보통 / 느슨 */
+export type SeriesMatchGrade = "certain" | "likely" | "loose";
+
+/** 어느 등급까지 시리즈로 만들지: 엄격 / 보통 / 넓게 */
+export type SeriesRange = "strict" | "normal" | "wide";
+
 export interface SeriesCollection {
   id: number;
   name: string;
@@ -105,7 +111,7 @@ export interface SeriesCollection {
   cover_image: string | null;
   is_auto_generated: boolean;
   is_manually_edited: boolean;
-  confidence_score: number;
+  match_grade: SeriesMatchGrade | null;
   created_at: string;
   updated_at: string;
   book_count?: number;
@@ -905,8 +911,7 @@ export interface IpcChannels {
       page?: number;
       limit?: number;
       filterType?: "all" | "auto" | "manual";
-      minConfidence?: number;
-      sortBy?: "name" | "book_count" | "confidence_score" | "created_at";
+      sortBy?: "name" | "book_count" | "match_grade" | "created_at";
       sortOrder?: "asc" | "desc";
     };
     response: {
@@ -934,7 +939,6 @@ export interface IpcChannels {
   "create-series-collection": {
     request: {
       name: string;
-      confidence_score?: number;
       is_auto_generated?: boolean;
       is_manually_edited?: boolean;
       detection_reason?: string;
@@ -950,7 +954,6 @@ export interface IpcChannels {
       seriesId: number;
       data: {
         name?: string;
-        confidence_score?: number;
         is_manually_edited?: boolean;
       };
     };
@@ -968,24 +971,16 @@ export interface IpcChannels {
   };
   "run-series-detection": {
     request: {
-      minConfidence?: number;
+      range?: SeriesRange;
       minBooks?: number;
     };
     response: {
       success: boolean;
       data?: {
-        created_count: number;
-        processed_books: number;
+        created: number;
+        updated: number;
+        removed: number;
       };
-      error?: string;
-    };
-  };
-  "auto-detect-series-for-book": {
-    request: number;
-    response: {
-      success: boolean;
-      matched: boolean;
-      action?: "added_to_existing" | "new_series";
       error?: string;
     };
   };
@@ -1060,14 +1055,6 @@ export interface IpcChannels {
     response: {
       success: boolean;
       data?: Book[];
-      error?: string;
-    };
-  };
-  "cleanup-empty-series": {
-    request: void;
-    response: {
-      success: boolean;
-      data?: { cleaned_count: number };
       error?: string;
     };
   };

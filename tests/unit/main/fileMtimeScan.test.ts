@@ -42,10 +42,8 @@ vi.mock("../../../src/main/handlers/thumbnailHandler.js", () => ({
 }));
 
 // 시리즈 자동 감지 모킹 (스캔 후 감지 단계 스킵)
-vi.mock("../../../src/main/handlers/seriesCollectionHandler.js", () => ({
-  getPrefixIndex: vi.fn(() => ({})),
-  rebuildPrefixIndex: vi.fn(async () => undefined),
-  handleAutoDetectSeriesForBook: vi.fn(async () => ({ matched: false })),
+vi.mock("../../../src/main/services/seriesAssignment/runner.js", () => ({
+  runSeriesJob: vi.fn(async () => ({ created: 0, updated: 0, removed: 0 })),
 }));
 
 // DB 모듈을 인메모리 DB로 교체 (getter 패턴)

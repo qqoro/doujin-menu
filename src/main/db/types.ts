@@ -1,3 +1,5 @@
+import type { SeriesMatchGrade } from "../../types/ipc.js";
+
 export interface Book {
   id: number;
   title: string;
@@ -79,7 +81,7 @@ export interface SeriesCollection {
   cover_image: string | null;
   is_auto_generated: boolean;
   is_manually_edited: boolean;
-  confidence_score: number;
+  match_grade: SeriesMatchGrade | null;
   created_at: string;
   updated_at: string;
 }

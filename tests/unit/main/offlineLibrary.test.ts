@@ -45,10 +45,8 @@ vi.mock("../../../src/main/handlers/thumbnailHandler.js", () => ({
 }));
 
 // 시리즈 감지 핸들러 mock (워커 스레드 실행 방지)
-vi.mock("../../../src/main/handlers/seriesCollectionHandler.js", () => ({
-  getPrefixIndex: vi.fn(() => ({})), // truthy 반환 → rebuild 생략
-  handleAutoDetectSeriesForBook: vi.fn(async () => ({ matched: false })),
-  rebuildPrefixIndex: vi.fn(async () => {}),
+vi.mock("../../../src/main/services/seriesAssignment/runner.js", () => ({
+  runSeriesJob: vi.fn(async () => ({ created: 0, updated: 0, removed: 0 })),
 }));
 
 // DB 모듈을 인메모리 DB로 교체 (getter 패턴)

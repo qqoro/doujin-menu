@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import type { SeriesMatchGrade } from "../../../types/ipc";
 import { toMediaUrl } from "@/lib/mediaUrl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@iconify/vue";
+import { seriesGradeBadge } from "@/lib/seriesGrade";
 import { computed } from "vue";
 import CoverCardShell from "./parts/CoverCardShell.vue";
 import SeriesDeleteButton from "./parts/SeriesDeleteButton.vue";
@@ -15,7 +17,7 @@ interface Props {
     cover_image: string | null;
     is_auto_generated: boolean;
     is_manually_edited: boolean;
-    confidence_score: number;
+    match_grade: SeriesMatchGrade | null;
     book_count?: number;
   };
 }
@@ -34,13 +36,7 @@ const coverUrl = computed(() =>
     : "https://via.placeholder.com/256x384",
 );
 
-// 신뢰도 표시
-const confidenceLevel = computed(() => {
-  const score = props.series.confidence_score;
-  if (score >= 0.8) return { label: "신뢰도 높음", class: "bg-green-500/80" };
-  if (score >= 0.5) return { label: "신뢰도 중간", class: "bg-yellow-500/80" };
-  return { label: "신뢰도 낮음", class: "bg-red-500/80" };
-});
+const gradeBadge = computed(() => seriesGradeBadge(props.series));
 
 // 생성 방식 표시
 const creationType = computed(() => {
@@ -87,11 +83,11 @@ const creationType = computed(() => {
           {{ creationType }}
         </span>
         <span
-          v-if="series.is_auto_generated"
+          v-if="gradeBadge"
           class="rounded px-1.5 py-0.5 text-[11px]"
-          :class="confidenceLevel.class"
+          :class="gradeBadge.class"
         >
-          {{ confidenceLevel.label }}
+          {{ gradeBadge.label }}
         </span>
       </div>
     </template>

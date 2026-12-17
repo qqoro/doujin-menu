@@ -38,10 +38,8 @@ vi.mock("../../../src/main/handlers/thumbnailHandler.js", () => ({
   handleGenerateThumbnail: vi.fn(async () => null),
 }));
 
-vi.mock("../../../src/main/handlers/seriesCollectionHandler.js", () => ({
-  getPrefixIndex: vi.fn(() => ({})),
-  rebuildPrefixIndex: vi.fn(async () => undefined),
-  handleAutoDetectSeriesForBook: vi.fn(async () => ({ matched: false })),
+vi.mock("../../../src/main/services/seriesAssignment/runner.js", () => ({
+  runSeriesJob: vi.fn(async () => ({ created: 0, updated: 0, removed: 0 })),
 }));
 
 const dbRef: { current: Knex | null } = { current: null };

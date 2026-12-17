@@ -1,24 +1,16 @@
-import { app, ipcMain } from "electron";
+import { ipcMain } from "electron";
 import type { Knex } from "knex";
-import { fileURLToPath } from "url";
-import { Worker } from "worker_threads";
 import db from "../db/index.js";
 import type {
   SeriesCollection,
   SeriesCollectionWithBooks,
 } from "../db/types.js";
 import { console } from "../main.js";
+import { nextSeriesOrderIndex } from "../services/seriesAssignment/assignment.js";
 import {
-  appendBookToSeries,
-  detectAndCreateSeries,
-  loadDetectionBooks,
-  nextSeriesOrderIndex,
-} from "../services/seriesAssignment/assignment.js";
-import { computeComparisonKey } from "../services/seriesDetection/titlePatternMatcher.js";
-import { PrefixIndex } from "../services/seriesDetection/prefixIndex.js";
-import type { SerializedIndexEntry } from "../services/seriesDetection/prefixIndex.js";
-import type { DetectionOptions } from "../services/seriesDetection/types.js";
-import { broadcast } from "../utils/broadcast.js";
+  runSeriesJob,
+  type SeriesSettings,
+} from "../services/seriesAssignment/runner.js";
 import { applySearchTerms } from "../services/bookSearch/searchConditions.js";
 import {
   emptySearchTerms,
@@ -27,113 +19,6 @@ import {
   type ParsedSearchTerms,
 } from "../services/bookSearch/searchQuery.js";
 import { mapBooksToResponse } from "./bookHandler.js";
-import { store } from "./configHandler.js";
-
-// 전역 접두사 인덱스 (앱 시작 시 초기화)
-let prefixIndex: PrefixIndex | null = null;
-
-/**
- * 접두사 인덱스를 DB에서 재구축합니다.
- * 앱 시작 시 또는 전체 재감지 후 호출합니다.
- */
-export async function rebuildPrefixIndex(): Promise<PrefixIndex> {
-  const booksWithArrays = await loadDetectionBooks();
-
-  // 시리즈 컬렉션과 해당 bookIds 조회 — JOIN 1회 쿼리로 N+1 해결
-  const seriesRows = await db("SeriesCollection")
-    .select(
-      "SeriesCollection.id",
-      "SeriesCollection.name",
-      "Book.id as book_id",
-    )
-    .leftJoin("Book", "Book.series_collection_id", "SeriesCollection.id");
-
-  const seriesMap = new Map<
-    number,
-    { id: number; name: string; bookIds: number[] }
-  >();
-  for (const row of seriesRows) {
-    if (!seriesMap.has(row.id)) {
-      seriesMap.set(row.id, { id: row.id, name: row.name, bookIds: [] });
-    }
-    if (row.book_id) {
-      seriesMap.get(row.id)!.bookIds.push(row.book_id);
-    }
-  }
-  const seriesData = [...seriesMap.values()];
-
-  const index = new PrefixIndex();
-  index.rebuild(booksWithArrays, seriesData);
-  prefixIndex = index;
-  return index;
-}
-
-/**
- * 현재 접두사 인덱스를 반환합니다.
- */
-export function getPrefixIndex(): PrefixIndex | null {
-  return prefixIndex;
-}
-
-/**
- * 워커에서 전송한 직렬화 데이터로 PrefixIndex를 복원합니다.
- * DB 조회 없이 메인 스레드 블로킹 없이 인덱스를 재구축합니다.
- */
-export function loadPrefixIndexFromData(entries: SerializedIndexEntry[]): void {
-  const index = new PrefixIndex();
-  index.loadEntries(entries);
-  prefixIndex = index;
-  console.log(
-    `[SeriesCollection] PrefixIndex 복원 완료 (${entries.length}개 엔트리)`,
-  );
-}
-
-/**
- * Worker 스레드에서 시리즈 감지 실행 (DB 작업 포함)
- * 메인 스레드를 차단하지 않음
- */
-function runSeriesDetectionInWorker(
-  options: Partial<DetectionOptions> = {},
-  protectManualEdits: boolean = true,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): Promise<any> {
-  return new Promise((resolve, reject) => {
-    // DB 경로 결정
-    const isDevelopment = process.env.NODE_ENV === "development";
-    const dbPath = isDevelopment
-      ? "./dev.sqlite3"
-      : app.getPath("userData") + "/database.db";
-
-    const worker = new Worker(
-      fileURLToPath(
-        new URL("../workers/seriesDetectionWorker.js", import.meta.url),
-      ),
-    );
-
-    worker.on("message", (msg) => {
-      worker.terminate();
-      if (msg.success) {
-        resolve(msg.data);
-      } else {
-        reject(new Error(msg.error));
-      }
-    });
-
-    worker.on("error", (err) => {
-      worker.terminate();
-      reject(err);
-    });
-
-    worker.on("exit", (code) => {
-      if (code !== 0) {
-        reject(new Error(`Worker stopped with exit code ${code}`));
-      }
-    });
-
-    // DB 경로와 설정만 전달 (책 데이터는 Worker 내부에서 조회)
-    worker.postMessage({ dbPath, options, protectManualEdits });
-  });
-}
 
 /** 책 조건을 하나씩 떼어 낸다. 조건마다 맞는 책이 서로 달라도 되게 하려는 것이다 */
 const splitBookTerms = (terms: ExcludeTerms): ParsedSearchTerms[] =>
@@ -196,8 +81,7 @@ export async function handleGetSeriesCollections(params: {
   /** 무한 스크롤용 페이지 크기. 제공 시 limit 대신 사용 */
   pageSize?: number;
   filterType?: "all" | "auto" | "manual";
-  minConfidence?: number;
-  sortBy?: "name" | "book_count" | "confidence_score" | "created_at";
+  sortBy?: "name" | "book_count" | "match_grade" | "created_at";
   sortOrder?: "asc" | "desc";
   /** 검색어 (라이브러리 검색과 같은 접두어 지원) */
   searchQuery?: string;
@@ -209,7 +93,6 @@ export async function handleGetSeriesCollections(params: {
       pageParam,
       pageSize,
       filterType = "all",
-      minConfidence = 0,
       sortBy = "name",
       sortOrder = "asc",
       searchQuery = "",
@@ -235,10 +118,6 @@ export async function handleGetSeriesCollections(params: {
       query.where("SeriesCollection.is_manually_edited", true);
     }
 
-    if (minConfidence > 0) {
-      query.where("SeriesCollection.confidence_score", ">=", minConfidence);
-    }
-
     // 정렬·자르기를 붙이기 전에 센다
     const countResult = await query.clone().count("* as count").first();
     const totalCount = Number(countResult?.count ?? 0);
@@ -249,6 +128,16 @@ export async function handleGetSeriesCollections(params: {
     if (sortBy === "book_count") {
       query.orderByRaw(
         `(SELECT COUNT(*) FROM Book WHERE Book.series_collection_id = SeriesCollection.id) ${sortOrder}`,
+      );
+    } else if (sortBy === "match_grade") {
+      query.orderByRaw(
+        `CASE
+          WHEN SeriesCollection.is_manually_edited THEN 4
+          WHEN SeriesCollection.match_grade = 'certain' THEN 3
+          WHEN SeriesCollection.match_grade = 'likely' THEN 2
+          WHEN SeriesCollection.match_grade = 'loose' THEN 1
+          ELSE 0
+        END ${sortOrder === "desc" ? "desc" : "asc"}`,
       );
     } else {
       query.orderBy(`SeriesCollection.${sortBy}`, sortOrder);
@@ -368,7 +257,6 @@ export async function handleCreateSeriesCollection(data: {
       cover_image: data.cover_image || null,
       is_auto_generated: false,
       is_manually_edited: true,
-      confidence_score: 1.0,
       created_at: db.fn.now(),
       updated_at: db.fn.now(),
     });
@@ -447,132 +335,19 @@ export async function handleDeleteSeriesCollection(seriesId: number) {
   }
 }
 
-/**
- * 자동 시리즈 감지 실행 (전체)
- * 모든 작업이 Worker 스레드에서 수행되어 메인 스레드를 차단하지 않음
- */
+/** 자동 시리즈를 모두 다시 묶는다 */
 export async function handleRunSeriesDetection(
-  options?: Partial<DetectionOptions>,
+  settings?: Partial<SeriesSettings>,
 ) {
   try {
-    const protectManualEdits = options?.protectManualEdits ?? true;
-
-    console.log("[SeriesCollection] Worker 스레드에서 시리즈 감지 시작...");
-
-    // Worker에서 모든 작업 수행 (DB 조회 + 감지 + 저장)
-    const result = await runSeriesDetectionInWorker(
-      options,
-      protectManualEdits,
-    );
-
+    const data = await runSeriesJob({ type: "rebuild" }, settings);
     console.log(
-      `[SeriesCollection] 시리즈 감지 완료: ${result.created_count}개 생성`,
+      `[SeriesCollection] 시리즈 감지 완료: ${data.created}개 생성, ${data.updated}개 변경, ${data.removed}개 삭제`,
     );
-
-    // 시리즈 관리 화면이 열려 있으면 목록을 다시 불러오게 한다
-    broadcast("series-collections-updated");
-
-    return {
-      success: true,
-      data: result,
-    };
+    return { success: true, data };
   } catch (error) {
     console.error("자동 감지 실행 실패:", error);
-    return {
-      success: false,
-      error: (error as Error).message,
-    };
-  }
-}
-
-/**
- * 책 추가 시 자동으로 시리즈 감지 및 생성
- * config의 seriesDetectionSettings를 참조하여 자동으로 시리즈를 감지하고 생성합니다.
- */
-export async function handleAutoDetectSeriesForBook(bookId: number): Promise<{
-  success: boolean;
-  matched?: boolean;
-  action?: "added_to_existing" | "new_series";
-  error?: string;
-}> {
-  try {
-    const seriesSettings = store.get("seriesDetectionSettings", {
-      minConfidence: 0.7,
-      minBooks: 2,
-    });
-
-    // 이미 시리즈에 속한 책은 대상이 아니다
-    const [targetBook] = await loadDetectionBooks((query) =>
-      query.where("Book.id", bookId).whereNull("Book.series_collection_id"),
-    );
-    if (!targetBook) {
-      return { success: true, matched: false };
-    }
-
-    const matched = (action: "added_to_existing" | "new_series") => {
-      broadcast("series-collections-updated");
-      return { success: true, matched: true, action };
-    };
-
-    const index = getPrefixIndex();
-    if (index) {
-      const lookup = index.addBook(targetBook);
-
-      if (lookup.seriesId !== null) {
-        await appendBookToSeries(bookId, lookup.seriesId);
-        return matched("added_to_existing");
-      }
-      if (lookup.existingBookIds.length === 0) {
-        return { success: true, matched: false };
-      }
-
-      // 인덱스가 짚어 준 책만 읽어 전체 미할당 책을 불러오지 않는다
-      const seriesId = await detectAndCreateSeries(
-        targetBook,
-        await loadDetectionBooks((query) =>
-          query.whereIn("Book.id", lookup.existingBookIds),
-        ),
-        seriesSettings,
-      );
-      if (seriesId === null) {
-        return { success: true, matched: false };
-      }
-      index.setSeriesForBook(bookId, seriesId);
-      return matched("new_series");
-    }
-
-    // 인덱스가 없을 때의 폴백. 스캔은 미리 인덱스를 만들므로 드문 경로다
-    const prefix = computeComparisonKey(targetBook.title).full;
-    if (prefix) {
-      const existingSeries = await db("SeriesCollection")
-        .whereRaw("LOWER(name) = ?", [prefix.toLowerCase()])
-        .where("is_auto_generated", true)
-        .where("is_manually_edited", false)
-        .first();
-
-      if (existingSeries) {
-        await appendBookToSeries(bookId, existingSeries.id);
-        return matched("added_to_existing");
-      }
-    }
-
-    const seriesId = await detectAndCreateSeries(
-      targetBook,
-      await loadDetectionBooks((query) =>
-        query.whereNull("Book.series_collection_id"),
-      ),
-      seriesSettings,
-    );
-    if (seriesId === null) {
-      return { success: true, matched: false };
-    }
-    return matched("new_series");
-  } catch (error) {
-    console.error("자동 시리즈 감지 실패:", error);
-    return {
-      success: false,
-      error: (error as Error).message,
-    };
+    return { success: false, error: (error as Error).message };
   }
 }
 
@@ -589,7 +364,7 @@ export async function handleAddBookToSeries(
     let finalOrderIndex = orderIndex;
 
     if (finalOrderIndex === undefined) {
-      finalOrderIndex = await nextSeriesOrderIndex(seriesId);
+      finalOrderIndex = await nextSeriesOrderIndex(db, seriesId);
     }
 
     await db("Book").where("id", bookId).update({
@@ -758,7 +533,6 @@ export async function handleSplitSeriesCollection(
         name: newSeriesName,
         is_auto_generated: false,
         is_manually_edited: true,
-        confidence_score: 1.0,
         created_at: db.fn.now(),
         updated_at: db.fn.now(),
       });
@@ -887,56 +661,6 @@ export async function handleGetSeriesBooks(seriesId: number) {
 }
 
 /**
- * 빈 시리즈 또는 1개만 있는 시리즈 정리
- */
-export async function handleCleanupEmptySeries() {
-  try {
-    let deletedCount = 0;
-
-    await db.transaction(async (trx) => {
-      // 모든 시리즈 조회
-      const allSeries = await trx("SeriesCollection").select("id");
-
-      for (const series of allSeries) {
-        // 각 시리즈의 책 수 확인
-        const bookCount = await trx("Book")
-          .where("series_collection_id", series.id)
-          .count("* as count")
-          .first();
-
-        const count = (bookCount as { count: number } | undefined)?.count || 0;
-
-        // 책이 2개 미만이면 삭제
-        if (count < 2) {
-          // 소속 책들의 series_collection_id를 NULL로 설정
-          await trx("Book").where("series_collection_id", series.id).update({
-            series_collection_id: null,
-            series_order_index: null,
-          });
-
-          // 시리즈 삭제
-          await trx("SeriesCollection").where("id", series.id).delete();
-          deletedCount++;
-        }
-      }
-    });
-
-    return {
-      success: true,
-      data: {
-        deleted_count: deletedCount,
-      },
-    };
-  } catch (error) {
-    console.error("빈 시리즈 정리 실패:", error);
-    return {
-      success: false,
-      error: (error as Error).message,
-    };
-  }
-}
-
-/**
  * IPC 핸들러 등록
  */
 export function registerSeriesCollectionHandlers() {
@@ -985,9 +709,5 @@ export function registerSeriesCollectionHandlers() {
   );
   ipcMain.handle("get-series-books", (_event, seriesId) =>
     handleGetSeriesBooks(seriesId),
-  );
-  ipcMain.handle("cleanup-empty-series", () => handleCleanupEmptySeries());
-  ipcMain.handle("auto-detect-series-for-book", (_event, bookId) =>
-    handleAutoDetectSeriesForBook(bookId),
   );
 }

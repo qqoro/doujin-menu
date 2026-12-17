@@ -4,6 +4,8 @@ import { toCloneable } from "@/lib/ipcSafe";
 import { IS_REMOTE } from "@/lib/runtime";
 import { createWebIpcRenderer } from "@/lib/webIpc";
 import type {
+  SeriesMatchGrade,
+  SeriesRange,
   BookInfoFields,
   BookInfoFile,
   DeleteDuplicatesResult,
@@ -457,7 +459,7 @@ export interface SeriesCollectionPage {
     cover_image: string | null;
     is_auto_generated: boolean;
     is_manually_edited: boolean;
-    confidence_score: number;
+    match_grade: SeriesMatchGrade | null;
     book_count: number;
     created_at: string;
     updated_at: string;
@@ -476,8 +478,7 @@ export async function getSeriesCollections(params?: {
   page?: number;
   limit?: number;
   filterType?: "all" | "auto" | "manual";
-  minConfidence?: number;
-  sortBy?: "name" | "book_count" | "confidence_score" | "created_at";
+  sortBy?: "name" | "book_count" | "match_grade" | "created_at";
   sortOrder?: "asc" | "desc";
   searchQuery?: string;
   pageParam?: number;
@@ -532,7 +533,6 @@ export async function updateSeriesCollection(
   seriesId: number,
   data: {
     name?: string;
-    confidence_score?: number;
     is_manually_edited?: boolean;
   },
 ) {
@@ -563,7 +563,7 @@ export async function deleteSeriesCollection(seriesId: number) {
  * 자동 시리즈 감지 실행
  */
 export async function runSeriesDetection(options?: {
-  minConfidence?: number;
+  range?: SeriesRange;
   minBooks?: number;
 }) {
   const result = await ipcRenderer.invoke(
@@ -575,20 +575,6 @@ export async function runSeriesDetection(options?: {
   } else {
     throw new Error(result.error || "자동 감지 실행 실패");
   }
-}
-
-/**
- * 책 추가 시 자동 시리즈 감지 및 생성
- */
-export async function autoDetectSeriesForBook(bookId: number) {
-  const result = await ipcRenderer.invoke(
-    "auto-detect-series-for-book",
-    bookId,
-  );
-  if (!result.success) {
-    throw new Error(result.error || "자동 시리즈 감지 실패");
-  }
-  return result;
 }
 
 /**

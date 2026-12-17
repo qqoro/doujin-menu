@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SeriesRange } from "../../../types/ipc";
 import HelpDialog from "@/components/common/HelpDialog.vue";
 import SmartSearchInput from "@/components/common/SmartSearchInput.vue";
 import {
@@ -57,7 +58,7 @@ type SeriesListItem = SeriesCollectionPage["collections"][number];
 
 // 필터 및 정렬 상태 (URL 동기화)
 const filterType = ref<"all" | "auto" | "manual">("all");
-const sortBy = ref<"name" | "book_count" | "confidence_score" | "created_at">(
+const sortBy = ref<"name" | "book_count" | "match_grade" | "created_at">(
   "name",
 );
 const sortOrder = ref<"asc" | "desc">("asc");
@@ -79,7 +80,7 @@ const sortOptions = [
   { value: "name", label: "이름순" },
   { value: "created_at", label: "생성일순" },
   { value: "book_count", label: "도서 수순" },
-  { value: "confidence_score", label: "신뢰도순" },
+  { value: "match_grade", label: "등급순" },
 ];
 
 const FILTER_TYPE_LABELS: Record<string, string> = {
@@ -124,7 +125,12 @@ useViewSettings("seriesViewSettings", {
     const query = route.query;
 
     // 주소 쿼리에 있는 값이 우선이다
-    if (!query.sortBy) sortBy.value = settings.sortBy as typeof sortBy.value;
+    if (!query.sortBy) {
+      // 등급순의 예전 이름
+      sortBy.value = (
+        settings.sortBy === "confidence_score" ? "match_grade" : settings.sortBy
+      ) as typeof sortBy.value;
+    }
     if (!query.sortOrder) sortOrder.value = settings.sortOrder;
     viewMode.value = settings.viewMode || "grid";
   },
@@ -232,8 +238,13 @@ const detectionMutation = useMutation({
   mutationFn: runSeriesDetection,
   onSuccess: (result) => {
     if (result) {
+      const changes = [
+        result.created && `${result.created}개 생성`,
+        result.updated && `${result.updated}개 변경`,
+        result.removed && `${result.removed}개 삭제`,
+      ].filter(Boolean);
       toast.success(
-        `자동 감지 완료: ${result.created_count}개 시리즈 생성 (${result.processed_books}권 처리)`,
+        `자동 감지 완료: ${changes.join(", ") || "달라진 시리즈 없음"}`,
       );
     }
     refetchCollections();
@@ -262,7 +273,7 @@ const handleRunDetection = () => {
 
 // 자동 감지 확정 실행
 const handleConfirmDetection = (options: {
-  minConfidence: number;
+  range: SeriesRange;
   minBooks: number;
 }) => {
   showDetectionDialog.value = false;
@@ -292,8 +303,7 @@ const confirmDelete = () => {
 
 // 정렬 기준 설정
 const setSortBy = (column: string) => {
-  sortBy.value = column as
-    "name" | "book_count" | "confidence_score" | "created_at";
+  sortBy.value = column as "name" | "book_count" | "match_grade" | "created_at";
 };
 </script>
 
@@ -324,7 +334,9 @@ const setSortBy = (column: string) => {
                 인식됩니다.
               </li>
               <li>수동으로 편집한 시리즈는 자동 감지에서 보호됩니다.</li>
-              <li>신뢰도 점수를 참고하여 감지 결과를 확인하세요.</li>
+              <li>
+                카드의 등급(확실·보통·느슨)을 참고하여 감지 결과를 확인하세요.
+              </li>
             </ul>
             <h3 class="text-foreground text-base font-semibold">시리즈 관리</h3>
             <ul class="list-inside list-disc">
@@ -338,9 +350,7 @@ const setSortBy = (column: string) => {
             </h3>
             <ul class="list-inside list-disc">
               <li>자동 생성/수동 생성 시리즈를 필터링할 수 있습니다.</li>
-              <li>
-                이름, 생성일, 도서 수, 신뢰도 기준으로 정렬할 수 있습니다.
-              </li>
+              <li>이름, 생성일, 도서 수, 등급 기준으로 정렬할 수 있습니다.</li>
             </ul>
           </div>
         </HelpDialog>

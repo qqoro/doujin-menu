@@ -8,7 +8,12 @@ import { readBookFromDisk } from "./bookReader.js";
 import { writeScannedBook } from "./bookWriter.js";
 import { saveThumbnails } from "./thumbnailStage.js";
 
-export async function scanFile(filePath: string) {
+/**
+ * 책 한 권을 읽어 저장한다.
+ * @returns 처음 들어온 책이면 그 id, 이미 있던 책이거나 실패하면 null
+ */
+export async function scanFile(filePath: string): Promise<number | null> {
+  let newBookId: number | null = null;
   try {
     const stats = await fs.stat(filePath);
     const processedBook = await readBookFromDisk(filePath, {
@@ -29,6 +34,8 @@ export async function scanFile(filePath: string) {
         ),
       );
 
+      if (written.created) newBookId = written.bookId;
+
       // 단일 파일 스캔 후 썸네일 생성 및 DB 업데이트
       if (written.needsThumbnail) {
         const result = await generateThumbnailForBook(written.bookId);
@@ -40,4 +47,5 @@ export async function scanFile(filePath: string) {
   } catch (error) {
     console.error(`[Main] 파일 스캔 오류 ${filePath}:`, error);
   }
+  return newBookId;
 }

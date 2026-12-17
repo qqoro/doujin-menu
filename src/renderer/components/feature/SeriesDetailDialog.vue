@@ -14,6 +14,7 @@ import { Icon } from "@iconify/vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useDebounceFn } from "@vueuse/core";
 import { dragScrollStep } from "@/lib/dragAutoScroll";
+import { seriesGradeBadge } from "@/lib/seriesGrade";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
@@ -269,13 +270,7 @@ const handleBookClick = (bookId: number) => {
   emit("update:open", false);
 };
 
-// 신뢰도 표시. 목록 카드와 같은 문구를 쓴다
-const confidenceLevel = computed(() => {
-  const score = detail.value?.confidence_score ?? 0;
-  if (score >= 0.8) return { label: "신뢰도 높음", class: "bg-green-500/80" };
-  if (score >= 0.5) return { label: "신뢰도 중간", class: "bg-yellow-500/80" };
-  return { label: "신뢰도 낮음", class: "bg-red-500/80" };
-});
+const gradeBadge = computed(() => seriesGradeBadge(detail.value));
 
 // 생성 방식 표시
 const creationType = computed(() => {
@@ -416,11 +411,11 @@ const excludeBookIds = computed(() => books.value.map((book) => book.id));
           </span>
           <Badge variant="outline" class="shrink-0">{{ creationType }}</Badge>
           <Badge
-            v-if="detail?.is_auto_generated"
+            v-if="gradeBadge"
             class="shrink-0 text-white"
-            :class="confidenceLevel.class"
+            :class="gradeBadge.class"
           >
-            {{ confidenceLevel.label }}
+            {{ gradeBadge.label }}
           </Badge>
         </DialogTitle>
       </DialogHeader>
