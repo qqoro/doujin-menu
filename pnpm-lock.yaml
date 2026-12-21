@@ -133,6 +133,9 @@ importers:
       filenamify:
         specifier: ^7.0.3
         version: 7.0.3
+      impit:
+        specifier: ^0.14.10
+        version: 0.14.10
       knex:
         specifier: ^3.3.0
         version: 3.3.0(better-sqlite3@13.0.3)(supports-color@10.2.2)
@@ -4215,6 +4218,62 @@ packages:
 
   image-meta@0.2.1:
     resolution: {integrity: sha512-K6acvFaelNxx8wc2VjbIzXKDVB0Khs0QT35U6NkGfTdCmjLNcO2945m7RFNR9/RPVFm48hq7QPzK8uGH18HCGw==}
+
+  impit-darwin-arm64@0.14.10:
+    resolution: {integrity: sha512-GiiicKOq0cYzAUTLgxvcfOt9WdQ5RH0FQUdQE99BjxqDFyBO9LIHHWDzZHxXsge/S24JZIGASXy54w7iDB40Cg==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [darwin]
+
+  impit-darwin-x64@0.14.10:
+    resolution: {integrity: sha512-CreSnstF/ZUwcG8ZDxq5QzfCEIKy47KyQNVTFnOsaVUr9fdECOpheZbWa4R2f/U58hATWmR3XwPNqS67RwaRBQ==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [darwin]
+
+  impit-linux-arm64-gnu@0.14.10:
+    resolution: {integrity: sha512-AUjwju9/DmuzdhINaptU74O7ED3GxxodnsJ1WZ/E0YIwoZDlDHERN7ulPoA1N88dPRpKaa3Jo1a9DK7K9l4ApQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  impit-linux-arm64-musl@0.14.10:
+    resolution: {integrity: sha512-cN+S4bF3b/ava9aUjXTneT6M3zUcpiuojl2huLyy0viGxxiJPxCj8DOvZWPaHMcKddkoPE7c3K55Ti1amkqpKQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  impit-linux-x64-gnu@0.14.10:
+    resolution: {integrity: sha512-QbV+rcRx/I0q08qi6pgKVhapiROjN1pDKM9XSOv12m/d0CXWHvYEp/j8xZ9JOto3hldB0Ure5Xuljc7QDxQl9A==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  impit-linux-x64-musl@0.14.10:
+    resolution: {integrity: sha512-NODpMp7jbpwcx4jcgt985k94AThQhas0zFpVAwZILKoBqb5TIEy0fZoCOkR4FV0Q2svbcWMH40Y14lH/+Aw73A==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  impit-win32-arm64-msvc@0.14.10:
+    resolution: {integrity: sha512-mwGb7BNWukJr3xA1/8UjuyTpvhEXGSKtowcOWElxR+l/UOS1NNxj+jxWEwRgB1W2qQgec0GZ3isdWlJ/bUKZhw==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [win32]
+
+  impit-win32-x64-msvc@0.14.10:
+    resolution: {integrity: sha512-8YttCSpBcXzzyvZFTPJ6J3RaXgVLcAxl/qGSXN+ZZyaKjAo0ur8CPhdhwVlAtRTmnGBQkKdCjvVOWblHOtch2Q==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [win32]
+
+  impit@0.14.10:
+    resolution: {integrity: sha512-tQ/pJy8M1e0111+4F8tNgvlUjYTOAHzqF6hDnTJhoLPWBNFUXYo7a5gxhaJl3QuwiR0X3OmKXDZfhQyhPE9Fqg==}
+    engines: {node: '>= 20'}
 
   impound@1.0.0:
     resolution: {integrity: sha512-8lAJ+1Arw2sMaZ9HE2ZmL5zOcMnt18s6+7Xqgq2aUVy4P1nlzAyPtzCDxsk51KVFwHEEdc6OWvUyqwHwhRYaug==}
@@ -11585,6 +11644,41 @@ snapshots:
 
   image-meta@0.2.1:
     optional: true
+
+  impit-darwin-arm64@0.14.10:
+    optional: true
+
+  impit-darwin-x64@0.14.10:
+    optional: true
+
+  impit-linux-arm64-gnu@0.14.10:
+    optional: true
+
+  impit-linux-arm64-musl@0.14.10:
+    optional: true
+
+  impit-linux-x64-gnu@0.14.10:
+    optional: true
+
+  impit-linux-x64-musl@0.14.10:
+    optional: true
+
+  impit-win32-arm64-msvc@0.14.10:
+    optional: true
+
+  impit-win32-x64-msvc@0.14.10:
+    optional: true
+
+  impit@0.14.10:
+    optionalDependencies:
+      impit-darwin-arm64: 0.14.10
+      impit-darwin-x64: 0.14.10
+      impit-linux-arm64-gnu: 0.14.10
+      impit-linux-arm64-musl: 0.14.10
+      impit-linux-x64-gnu: 0.14.10
+      impit-linux-x64-musl: 0.14.10
+      impit-win32-arm64-msvc: 0.14.10
+      impit-win32-x64-msvc: 0.14.10
 
   impound@1.0.0:
     dependencies:

@@ -31,13 +31,12 @@ import {
   type EhImageFetcherDeps,
 } from "./imageFetcher.js";
 import { readExactGp } from "./limits.js";
-import { requestOriginalRedirect } from "./originalFetch.js";
 import { resolveOriginalsMode } from "./originals.js";
 import { getOriginalsPause, pauseOriginals } from "./originalsPause.js";
 import { galleryUrl } from "./hosts.js";
 import { createEhPageResolver, createEhResolverDeps } from "./pages.js";
 import { parseGalleryPage } from "./parse.js";
-import { getEhClient, getEhSession } from "./session.js";
+import { getEhClient, requestOriginalRedirect } from "./session.js";
 
 export const EH_COOKIE_EXPIRED_MESSAGE = "ExHentai 쿠키를 다시 넣어 주세요";
 
@@ -147,7 +146,7 @@ export const downloadEhGallery = async ({
       }),
       fetchOriginalRedirect: async (url) => {
         await client.pace();
-        return requestOriginalRedirect(url, getEhSession());
+        return requestOriginalRedirect(url);
       },
       readGp: () => readExactGp(client, gid, token),
       pauseOriginals: () => {

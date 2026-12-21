@@ -84,6 +84,36 @@ describe("createEhClient", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it.each(["ConnectError", "ReadError"])(
+    "impit의 %s(연결 끊김)도 한 번 다시 시도한다",
+    async (name) => {
+      const clock = makeClock();
+      const dropped = Object.assign(new Error("connection closed"), { name });
+      const { fetch, calls } = makeFetch(
+        (n) => (n === 1 ? dropped : ok()),
+        clock,
+      );
+      const client = createEhClient({ fetch, ...clock });
+
+      const res = await client.request("a");
+
+      expect(res.status).toBe(200);
+      expect(calls).toHaveLength(2);
+    },
+  );
+
+  it("impit의 시간 초과는 다시 시도하지 않는다", async () => {
+    const clock = makeClock();
+    const timedOut = Object.assign(new Error("timed out"), {
+      name: "ConnectTimeout",
+    });
+    const { fetch, calls } = makeFetch(() => timedOut, clock);
+    const client = createEhClient({ fetch, ...clock });
+
+    await expect(client.request("a")).rejects.toThrow("timed out");
+    expect(calls).toHaveLength(1);
+  });
+
   it("다른 오류는 다시 시도하지 않는다", async () => {
     const clock = makeClock();
     const { fetch, calls } = makeFetch(() => new Error("boom"), clock);

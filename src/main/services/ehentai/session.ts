@@ -1,70 +1,86 @@
 /**
- * e-hentai 전용 Electron 세션.
+ * EX 요청에 쓰는 쿠키 저장소와 전송을 한 벌로 묶는다.
  *
- * - 요청은 이 세션의 fetch(크롬 네트워크)로 보낸다. Node fetch는 이 PC에서 e-hentai.org에 닿지 못한다.
- * - 쿠키 저장소도 이 세션 것을 쓴다. 서버가 발급하는 igneous를 크롬이 알아서 보관·전송한다.
- * - 기본 세션과 분리해 두어 렌더러 쪽 요청에 로그인 쿠키가 섞이지 않는다.
+ * - 쿠키는 userData의 파일에 둔다. EX가 발급하는 igneous가 재시작 뒤에도 남아야 한다.
+ * - 클라이언트는 하나만 만든다. 요청 간격을 지키는 줄이 클라이언트마다 따로 있기 때문이다.
  */
-import { session } from "electron";
+import fs from "fs/promises";
+import path from "path";
+import { log, platform } from "../../platform/index.js";
 import { createEhClient, type EhClient } from "./client.js";
+import {
+  createEhCookieJar,
+  createFileCookieStorage,
+  type EhCookieJar,
+} from "./cookieJar.js";
 import { EH_COOKIE_DOMAINS, type EhCookies } from "./cookies.js";
+import type { OriginalRedirect } from "./originals.js";
+import {
+  createEhTransport,
+  createImpitClients,
+  type EhTransport,
+} from "./transport.js";
 
-const PARTITION = "persist:ehentai";
-const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60;
+const COOKIE_FILE = "ehentai-cookies.json";
+const LOGIN_COOKIE_NAMES = ["ipb_member_id", "ipb_pass_hash"] as const;
 
-export const getEhSession = (): Electron.Session =>
-  session.fromPartition(PARTITION);
+let jar: EhCookieJar | null = null;
+let transport: EhTransport | null = null;
+let client: EhClient | null = null;
 
-const urlFor = (domain: string) => `https://${domain.replace(/^\./, "")}/`;
+const getJar = (): EhCookieJar => {
+  jar ??= createEhCookieJar(
+    createFileCookieStorage(path.join(platform().paths.userData, COOKIE_FILE)),
+    Date.now,
+    (error) => log.warn("[ehentai] 쿠키 파일을 쓰지 못했습니다:", error),
+  );
+  return jar;
+};
 
-/** 저장된 로그인 쿠키를 세션 쿠키 저장소에 맞춘다. null이면 지운다 */
+const getTransport = (): EhTransport => {
+  transport ??= createEhTransport(createImpitClients(getJar()));
+  return transport;
+};
+
+/** 저장된 로그인 쿠키를 쿠키 저장소에 맞춘다. null이면 지운다 */
 export const syncEhCookies = async (
   cookies: EhCookies | null,
 ): Promise<void> => {
-  const jar = getEhSession().cookies;
-  const expirationDate = Math.floor(Date.now() / 1000) + ONE_YEAR_SECONDS;
-
+  const target = getJar();
   for (const domain of EH_COOKIE_DOMAINS) {
-    const url = urlFor(domain);
     if (!cookies) {
-      for (const name of ["ipb_member_id", "ipb_pass_hash", "igneous"]) {
-        await jar.remove(url, name);
+      for (const name of [...LOGIN_COOKIE_NAMES, "igneous"]) {
+        target.remove(domain, name);
       }
       continue;
     }
-    for (const [name, value] of [
-      ["ipb_member_id", cookies.memberId],
-      ["ipb_pass_hash", cookies.passHash],
-    ] as const) {
-      await jar.set({
-        url,
-        domain,
-        name,
-        value,
-        path: "/",
-        secure: true,
-        expirationDate,
-      });
-    }
+    target.set(domain, "ipb_member_id", cookies.memberId);
+    target.set(domain, "ipb_pass_hash", cookies.passHash);
   }
-  // 바로 디스크에 쓰지 않으면 앱을 닫을 때 쿠키가 사라질 수 있다
-  await jar.flushStore();
 };
 
 /** exhentai.org가 발급한 igneous. "mystery"면 EX 접근 권한이 없는 계정이다 */
-export const readIgneous = async (): Promise<string | null> => {
-  const found = await getEhSession().cookies.get({
-    domain: "exhentai.org",
-    name: "igneous",
-  });
-  return found[0]?.value ?? null;
-};
-
-let client: EhClient | null = null;
+export const readIgneous = async (): Promise<string | null> =>
+  getJar().get("exhentai.org", "igneous");
 
 export const getEhClient = (): EhClient => {
   client ??= createEhClient({
-    fetch: (url, init) => getEhSession().fetch(url, init),
+    fetch: (url, init) => getTransport().fetch(url, init),
   });
   return client;
+};
+
+/** 원본 링크(/fullimg/...)가 돌려주는 리디렉션 주소만 읽는다 */
+export const requestOriginalRedirect = (
+  url: string,
+): Promise<OriginalRedirect> => getTransport().requestOriginalRedirect(url);
+
+/** 1.32까지 쿠키를 두던 폴더. 로그인 쿠키가 든 채로 남으므로 치운다 */
+export const removeLegacyEhPartition = async (): Promise<void> => {
+  await fs
+    .rm(path.join(platform().paths.userData, "Partitions", "ehentai"), {
+      recursive: true,
+      force: true,
+    })
+    .catch(() => undefined);
 };

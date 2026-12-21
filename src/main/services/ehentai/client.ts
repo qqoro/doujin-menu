@@ -1,8 +1,7 @@
 /**
  * e-hentai 요청 클라이언트.
  *
- * 실제 fetch는 주입받는다. 운영에서는 전용 세션의 ses.fetch(크롬 네트워크)이고,
- * 테스트에서는 가짜다. Node의 전역 fetch는 이 PC에서 e-hentai.org에 닿지 못한다.
+ * 실제 fetch는 주입받는다. 운영에서는 transport.ts의 impit 전송이고 테스트에서는 가짜다.
  */
 import { classifyEhResponse, EhError } from "./errors.js";
 
@@ -24,7 +23,7 @@ export type EhRequestInit = RequestInit & { paced?: boolean };
 export interface EhClient {
   request(url: string, init?: EhRequestInit): Promise<Response>;
   getHtml(url: string, init?: EhRequestInit): Promise<string>;
-  /** fetch를 거치지 않는 요청(net.request 등)이 페이스 순서를 받을 때 쓴다 */
+  /** fetch를 거치지 않는 요청(원본 리디렉션 읽기)이 페이스 순서를 받을 때 쓴다 */
   pace(): Promise<void>;
 }
 
@@ -33,11 +32,16 @@ export const EH_USER_AGENT =
 
 const DEFAULT_MIN_INTERVAL_MS = 1000;
 
+/** impit이 연결을 맺거나 읽다가 끊겼을 때 붙이는 오류 이름. 시간 초과는 다른 이름이다 */
+const DROPPED_CONNECTION_ERRORS = new Set(["ConnectError", "ReadError"]);
+
 /** 첫 연결이 끊기는 일이 있어 한 번만 다시 시도한다 */
 const isConnectionReset = (error: unknown): boolean => {
   const message = error instanceof Error ? error.message : String(error);
   const code = (error as { cause?: { code?: string } })?.cause?.code;
+  const name = error instanceof Error ? error.name : "";
   return (
+    DROPPED_CONNECTION_ERRORS.has(name) ||
     message.includes("ERR_CONNECTION_RESET") ||
     message.includes("ECONNRESET") ||
     code === "ECONNRESET"

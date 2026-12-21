@@ -1,7 +1,7 @@
 /**
  * 이미지 한도와 GP 읽기. 읽기만 하고 home.php 등에 아무것도 POST하지 않는다.
  *
- * e-hentai.org는 TCP가 끊겨서 main.ts의 QUIC 강제 스위치가 있어야 닿는다.
+ * e-hentai.org는 TCP가 끊겨서 transport.ts가 HTTP/3를 강제해 보낸다.
  */
 import type { EhLimits } from "../../../types/ipc.js";
 import type { EhClient } from "./client.js";

@@ -100,8 +100,6 @@ export default typescriptEslint.config(
       "src/main/handlers/windowHandler.ts",
       "src/main/workers/**",
       "src/main/web/tailscale.ts",
-      "src/main/services/ehentai/session.ts",
-      "src/main/services/ehentai/originalFetch.ts",
     ],
     rules: {
       "no-restricted-imports": [
@@ -119,8 +117,6 @@ export default typescriptEslint.config(
       "src/main/main.ts",
       "src/main/handlers/windowHandler.ts",
       "src/main/platform/**/*.ts",
-      "src/main/services/ehentai/session.ts",
-      "src/main/services/ehentai/originalFetch.ts",
     ],
     rules: {
       "no-restricted-imports": ["error", { paths: processImports() }],

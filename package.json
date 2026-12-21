@@ -87,6 +87,7 @@
     "electron-window-state": "^5.0.3",
     "fast-glob": "^3.3.3",
     "filenamify": "^7.0.3",
+    "impit": "^0.14.10",
     "knex": "^3.3.0",
     "node-hitomi": "^9.2.0",
     "p-queue": "^9.3.3",
