@@ -1,11 +1,10 @@
-import { ipcMain } from "electron";
 import type { Knex } from "knex";
 import db from "../db/index.js";
 import type {
   SeriesCollection,
   SeriesCollectionWithBooks,
 } from "../db/types.js";
-import { console } from "../main.js";
+import { ipc, log as console } from "../platform/index.js";
 import { nextSeriesOrderIndex } from "../services/seriesAssignment/assignment.js";
 import {
   runSeriesJob,
@@ -664,50 +663,48 @@ export async function handleGetSeriesBooks(seriesId: number) {
  * IPC 핸들러 등록
  */
 export function registerSeriesCollectionHandlers() {
-  ipcMain.handle("get-series-collections", (_event, params) =>
+  ipc.handle("get-series-collections", (_event, params) =>
     handleGetSeriesCollections(params),
   );
-  ipcMain.handle("get-series-collection-by-id", (_event, seriesId) =>
+  ipc.handle("get-series-collection-by-id", (_event, seriesId) =>
     handleGetSeriesCollectionById(seriesId),
   );
-  ipcMain.handle("create-series-collection", (_event, data) =>
+  ipc.handle("create-series-collection", (_event, data) =>
     handleCreateSeriesCollection(data),
   );
-  ipcMain.handle("update-series-collection", (_event, { seriesId, data }) =>
+  ipc.handle("update-series-collection", (_event, { seriesId, data }) =>
     handleUpdateSeriesCollection(seriesId, data),
   );
-  ipcMain.handle("delete-series-collection", (_event, seriesId) =>
+  ipc.handle("delete-series-collection", (_event, seriesId) =>
     handleDeleteSeriesCollection(seriesId),
   );
-  ipcMain.handle("run-series-detection", (_event, options) =>
+  ipc.handle("run-series-detection", (_event, options) =>
     handleRunSeriesDetection(options),
   );
-  ipcMain.handle(
-    "add-book-to-series",
-    (_event, { bookId, seriesId, orderIndex }) =>
-      handleAddBookToSeries(bookId, seriesId, orderIndex),
+  ipc.handle("add-book-to-series", (_event, { bookId, seriesId, orderIndex }) =>
+    handleAddBookToSeries(bookId, seriesId, orderIndex),
   );
-  ipcMain.handle("remove-book-from-series", (_event, bookId) =>
+  ipc.handle("remove-book-from-series", (_event, bookId) =>
     handleRemoveBookFromSeries(bookId),
   );
-  ipcMain.handle("reorder-books-in-series", (_event, { seriesId, bookIds }) =>
+  ipc.handle("reorder-books-in-series", (_event, { seriesId, bookIds }) =>
     handleReorderBooksInSeries(seriesId, bookIds),
   );
-  ipcMain.handle("merge-series-collections", (_event, { sourceId, targetId }) =>
+  ipc.handle("merge-series-collections", (_event, { sourceId, targetId }) =>
     handleMergeSeriesCollections(sourceId, targetId),
   );
-  ipcMain.handle(
+  ipc.handle(
     "split-series-collection",
     (_event, { sourceSeriesId, bookIds, newSeriesName }) =>
       handleSplitSeriesCollection(sourceSeriesId, bookIds, newSeriesName),
   );
-  ipcMain.handle("get-next-book-in-series", (_event, currentBookId) =>
+  ipc.handle("get-next-book-in-series", (_event, currentBookId) =>
     handleGetNextBookInSeries(currentBookId),
   );
-  ipcMain.handle("get-previous-book-in-series", (_event, currentBookId) =>
+  ipc.handle("get-previous-book-in-series", (_event, currentBookId) =>
     handleGetPreviousBookInSeries(currentBookId),
   );
-  ipcMain.handle("get-series-books", (_event, seriesId) =>
+  ipc.handle("get-series-books", (_event, seriesId) =>
     handleGetSeriesBooks(seriesId),
   );
 }

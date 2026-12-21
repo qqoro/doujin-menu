@@ -1,6 +1,5 @@
-import { ipcMain } from "electron";
-import log from "electron-log";
-import Store from "electron-store";
+import { ipc, log, platform } from "../platform/index.js";
+
 import os from "os";
 import { store } from "../handlers/configHandler.js";
 import type { MobileWebStatus } from "../../types/ipc.js";
@@ -73,7 +72,9 @@ export function describeStartError(err: unknown, port: number): string {
 // 기기 목록은 앱 설정과 다른 파일에 둔다. 같은 파일이면 폰이 set-config로 자기 토큰을 끼워 넣을 수 있다
 const getRegistry = (): DeviceRegistry => {
   if (!registry) {
-    const deviceStore = new Store<{ devices: StoredMobileDevice[] }>({
+    const deviceStore = platform().createStore<{
+      devices: StoredMobileDevice[];
+    }>({
       name: "mobile-devices",
       defaults: { devices: [] },
     });
@@ -181,9 +182,9 @@ export function revokeMobileDevice(id: string): {
 }
 
 export function registerMobileWebHandlers(): void {
-  ipcMain.handle("get-mobile-web-status", () => getMobileWebStatus());
-  ipcMain.handle("revoke-mobile-device", (_event, id: string) =>
+  ipc.handle("get-mobile-web-status", () => getMobileWebStatus());
+  ipc.handle("revoke-mobile-device", (_event, id: string) =>
     revokeMobileDevice(id),
   );
-  ipcMain.handle("get-mobile-web-running", () => handle !== null);
+  ipc.handle("get-mobile-web-running", () => handle !== null);
 }

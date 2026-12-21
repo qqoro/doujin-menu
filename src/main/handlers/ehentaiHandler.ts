@@ -1,4 +1,4 @@
-import { ipcMain } from "electron";
+import { ipc } from "../platform/index.js";
 import type { EhConnectionStatus, IpcChannels } from "../../types/ipc.js";
 import type { EhClient } from "../services/ehentai/client.js";
 import { parseEhCookie } from "../services/ehentai/cookies.js";
@@ -202,40 +202,38 @@ export const handleGetEhentaiGallery = async ({
 };
 
 export function registerEhentaiHandlers() {
-  ipcMain.handle("register-ehentai-token", (_event, params) =>
+  ipc.handle("register-ehentai-token", (_event, params) =>
     handleRegisterEhentaiToken(params),
   );
-  ipcMain.handle("get-ehentai-gallery", (_event, params) =>
+  ipc.handle("get-ehentai-gallery", (_event, params) =>
     handleGetEhentaiGallery(params),
   );
-  ipcMain.handle("search-unified", (_event, params) =>
-    handleSearchUnified(params),
-  );
-  ipcMain.handle("get-ehentai-limits", () => handleGetEhentaiLimits());
-  ipcMain.handle("get-ehentai-wait", () => ({
+  ipc.handle("search-unified", (_event, params) => handleSearchUnified(params));
+  ipc.handle("get-ehentai-limits", () => handleGetEhentaiLimits());
+  ipc.handle("get-ehentai-wait", () => ({
     success: true,
     data: getEhWait(),
   }));
-  ipcMain.handle("resume-ehentai-now", () => {
+  ipc.handle("resume-ehentai-now", () => {
     resumeEhNow();
     return { success: true };
   });
-  ipcMain.handle("get-ehentai-originals-pause", () => ({
+  ipc.handle("get-ehentai-originals-pause", () => ({
     success: true,
     data: getOriginalsPause(),
   }));
-  ipcMain.handle("resume-ehentai-originals-now", () => {
+  ipc.handle("resume-ehentai-originals-now", () => {
     resumeOriginalsNow();
     return { success: true };
   });
-  ipcMain.handle("set-ehentai-cookie", (_event, raw: string) =>
+  ipc.handle("set-ehentai-cookie", (_event, raw: string) =>
     handleSetEhentaiCookie(raw),
   );
-  ipcMain.handle("get-ehentai-status", () => ({
+  ipc.handle("get-ehentai-status", () => ({
     success: true,
     data: { hasCookie: hasStoredCookie() },
   }));
-  ipcMain.handle("check-ehentai-connection", async () => ({
+  ipc.handle("check-ehentai-connection", async () => ({
     success: true,
     data: await checkEhConnection({
       client: getEhClient(),

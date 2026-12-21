@@ -1,7 +1,5 @@
 import { ZipArchive } from "archiver";
-import { BrowserWindow, app, dialog, ipcMain } from "electron";
-import type { IpcMainInvokeEvent } from "electron";
-import log from "electron-log";
+import { platform } from "../platform/index.js";
 import { createWriteStream, existsSync } from "fs";
 import { stat } from "fs/promises";
 import os from "os";
@@ -24,11 +22,11 @@ function formatFileSize(bytes: number): string {
 }
 
 function getLogPath(): string {
-  return log.transports.file.getFile().path;
+  return platform().paths.logFile;
 }
 
 export function buildDebugFilename(): string {
-  return `doujin-menu-debug-v${app.getVersion()}-${formatDate(new Date())}.dmd`;
+  return `doujin-menu-debug-v${platform().app.version}-${formatDate(new Date())}.dmd`;
 }
 
 /** 앱 잠금 비밀번호 해시와 e-hentai 쿠키는 디버그 파일에 넣지 않는다 */
@@ -66,7 +64,7 @@ async function buildSystemInfo(): Promise<string> {
     "",
     "| 항목 | 값 |",
     "|------|-----|",
-    `| 앱 버전 | ${app.getVersion()} |`,
+    `| 앱 버전 | ${platform().app.version} |`,
     `| Electron | ${process.versions.electron} |`,
     `| Chrome | ${process.versions.chrome} |`,
     `| Node.js | ${process.versions.node} |`,
@@ -75,13 +73,13 @@ async function buildSystemInfo(): Promise<string> {
     `| 아키텍처 | ${os.arch()} |`,
     `| OS 버전 | ${os.version()} |`,
     `| OS 릴리즈 | ${os.release()} |`,
-    `| 로케일 | ${app.getLocale()} |`,
+    `| 로케일 | ${platform().app.locale} |`,
     "",
     "## 데이터",
     "",
     "| 항목 | 값 |",
     "|------|-----|",
-    `| userData | ${app.getPath("userData")} |`,
+    `| userData | ${platform().paths.userData} |`,
     `| DB 파일 | ${dbPath} (${dbSize}) |`,
     `| 로그 파일 | ${logPath} (${existsSync(logPath) ? "있음" : "없음"}) |`,
     `| 책 수 | ${bookCount} |`,
@@ -118,34 +116,4 @@ export async function writeDebugArchive(
     }
     archive.finalize();
   });
-}
-
-export const handleExportDebugData = async (
-  event: IpcMainInvokeEvent,
-  { includeDb }: { includeDb: boolean },
-) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  const options = {
-    title: "디버그 데이터 저장",
-    defaultPath: buildDebugFilename(),
-    filters: [{ name: "동인메뉴판 디버그 파일", extensions: ["dmd"] }],
-  };
-  const { canceled, filePath } = window
-    ? await dialog.showSaveDialog(window, options)
-    : await dialog.showSaveDialog(options);
-  if (canceled || !filePath) return { success: false, canceled: true };
-
-  try {
-    await writeDebugArchive(filePath, includeDb);
-    return { success: true, path: filePath };
-  } catch (error) {
-    log.error("[DebugData] 내보내기 실패:", error);
-    return { success: false, error: (error as Error).message };
-  }
-};
-
-export function registerDebugDataHandlers() {
-  ipcMain.handle("export-debug-data", (event, payload) =>
-    handleExportDebugData(event, payload),
-  );
 }

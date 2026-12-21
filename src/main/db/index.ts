@@ -1,24 +1,16 @@
-import { app } from "electron";
-import { existsSync } from "fs";
 import knex from "knex";
 import { resolve } from "path";
+import { platform } from "../platform/index.js";
 
 const isDevelopment = process.env.NODE_ENV === "development";
 
-const possiblePaths = [
-  resolve(process.resourcesPath, "migrations"),
-  resolve(import.meta.dirname, "migrations"),
-  resolve(app.getAppPath(), "main", "migrations"),
-];
-const migrationsDirectory = isDevelopment
-  ? resolve(import.meta.dirname, "./migrations")
-  : possiblePaths.find((path) => existsSync(path)) || possiblePaths[0];
+const migrationsDirectory = platform().paths.migrations;
 
 const db = knex({
   client: "better-sqlite3",
   connection: isDevelopment
     ? { filename: "./dev.sqlite3" }
-    : { filename: resolve(app.getPath("userData"), "database.db") },
+    : { filename: resolve(platform().paths.userData, "database.db") },
   useNullAsDefault: true,
   migrations: {
     tableName: "knex_migrations",

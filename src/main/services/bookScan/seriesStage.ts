@@ -1,4 +1,4 @@
-import { console } from "../../main.js";
+import { log as console } from "../../platform/index.js";
 import { runSeriesJob } from "../seriesAssignment/runner.js";
 import type { ScanProgress } from "./scanProgress.js";
 

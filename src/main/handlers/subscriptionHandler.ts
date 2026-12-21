@@ -6,9 +6,7 @@
  * 알아서 현재 최대 ID를 채우고 그 회차를 신작 0건으로 처리한다.
  * 조회가 실패하면 비어 있는 채로 남고 다음 성공 사이클에서 채워진다.
  */
-import { ipcMain } from "electron";
-import type { BrowserWindow } from "electron";
-import { console } from "../main.js";
+import { ipc, log as console, type PushTarget } from "../platform/index.js";
 import db from "../db/index.js";
 import type { Subscription } from "../../types/ipc.js";
 import {
@@ -247,9 +245,9 @@ export const applySubscriptionEnabled = (enabled: boolean): void => {
   }
 };
 
-export function registerSubscriptionHandlers(mainWindow: BrowserWindow) {
+export function registerSubscriptionHandlers(toastTarget: PushTarget) {
   // 토스트는 메인 창에만 보낸다. broadcast로 보내면 뷰어 창에도 뜬다
-  setToastTarget(mainWindow.webContents);
+  setToastTarget(toastTarget);
 
   // 설정 스위치를 감시한다. configHandler가 이쪽을 부르게 하면 순환 참조가 된다
   // (subscriptionHandler → configHandler)
@@ -257,20 +255,20 @@ export function registerSubscriptionHandlers(mainWindow: BrowserWindow) {
     applySubscriptionEnabled(value !== false);
   });
 
-  ipcMain.handle("get-subscriptions", handleGetSubscriptions);
-  ipcMain.handle("add-subscription", (_event, params) =>
+  ipc.handle("get-subscriptions", handleGetSubscriptions);
+  ipc.handle("add-subscription", (_event, params) =>
     handleAddSubscription(params),
   );
-  ipcMain.handle("update-subscription", (_event, params) =>
+  ipc.handle("update-subscription", (_event, params) =>
     handleUpdateSubscription(params),
   );
-  ipcMain.handle("remove-subscription", (_event, id) =>
+  ipc.handle("remove-subscription", (_event, id) =>
     handleRemoveSubscription(id),
   );
-  ipcMain.handle("get-subscription-feed", (_event, params) =>
+  ipc.handle("get-subscription-feed", (_event, params) =>
     handleGetSubscriptionFeed(params),
   );
-  ipcMain.handle("get-subscription-status", handleGetSubscriptionStatus);
-  ipcMain.handle("enter-subscription-tab", handleEnterSubscriptionTab);
-  ipcMain.handle("refresh-subscriptions", handleRefreshSubscriptions);
+  ipc.handle("get-subscription-status", handleGetSubscriptionStatus);
+  ipc.handle("enter-subscription-tab", handleEnterSubscriptionTab);
+  ipc.handle("refresh-subscriptions", handleRefreshSubscriptions);
 }

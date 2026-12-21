@@ -1,5 +1,5 @@
 import db from "../../db/index.js";
-import { console } from "../../main.js";
+import { log as console } from "../../platform/index.js";
 import { countBookEntries, scanBookEntries } from "./entryWalk.js";
 import { cleanupMissingBooks, relinkMovedBooks } from "./missingBooks.js";
 import {

@@ -1,8 +1,7 @@
-import { ipcMain } from "electron";
 import { readdir, stat } from "fs/promises";
 import { join } from "path";
 import db from "../db/index.js";
-import { console } from "../main.js";
+import { ipc, log as console } from "../platform/index.js";
 import { summarizeRatings } from "../services/ratingStats.js";
 import { countByReadStatus } from "../services/readStatus.js";
 import { store as configStore } from "./configHandler.js";
@@ -369,7 +368,7 @@ export const handleGetAppUsageStats = async () => {
 };
 
 export function registerStatisticsHandlers() {
-  ipcMain.handle("get-statistics", (_event) => handleGetStatistics());
-  ipcMain.handle("get-library-size", (_event) => handleGetLibrarySize());
-  ipcMain.handle("get-app-usage-stats", (_event) => handleGetAppUsageStats());
+  ipc.handle("get-statistics", (_event) => handleGetStatistics());
+  ipc.handle("get-library-size", (_event) => handleGetLibrarySize());
+  ipc.handle("get-app-usage-stats", (_event) => handleGetAppUsageStats());
 }

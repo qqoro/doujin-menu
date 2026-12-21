@@ -1,5 +1,5 @@
 import { ZipArchive } from "archiver";
-import log from "electron-log";
+import { log } from "../../platform/index.js";
 import { createWriteStream } from "fs";
 import fs from "fs/promises";
 import { pipeline } from "stream/promises";

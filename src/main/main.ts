@@ -1,11 +1,6 @@
-import {
-  app,
-  BrowserWindow,
-  ipcMain,
-  protocol,
-  session,
-  shell,
-} from "electron";
+// 다른 모듈이 최상위에서 platform()을 읽으므로 반드시 첫 import여야 한다
+import "./platform/electron/install.js";
+import { app, BrowserWindow, ipcMain, protocol, session } from "electron";
 import log from "electron-log";
 import windowStateKeeper from "electron-window-state";
 import { rmSync } from "fs";
@@ -26,7 +21,6 @@ import {
   initializeDownloadQueue,
   registerDownloadQueueHandlers,
 } from "./handlers/downloadQueueHandler.js";
-import { registerDebugDataHandlers } from "./handlers/debugDataHandler.js";
 import { registerEtcHandlers } from "./handlers/etcHandler.js";
 import { registerFeedbackHandlers } from "./handlers/feedbackHandler.js";
 import { registerPresetHandlers } from "./handlers/presetHandler.js";
@@ -45,7 +39,10 @@ import {
 } from "./handlers/subscriptionHandler.js";
 import { registerUpdaterHandlers } from "./updater.js";
 import { broadcastWeb, sendTo } from "./utils/broadcast.js";
-import { openExternalIfAllowed } from "./utils/externalLink.js";
+import { registerDesktopDialogHandlers } from "./desktop/dialogHandlers.js";
+import { openExternalIfAllowed } from "./desktop/externalLink.js";
+import { registerDesktopExternalViewerHandlers } from "./desktop/externalViewerHandlers.js";
+import { registerDesktopShellHandlers } from "./desktop/shellHandlers.js";
 import { serveBookPage } from "./utils/bookPage.js";
 import { remotePages } from "./services/hitomi/remotePages.js";
 import {
@@ -309,8 +306,10 @@ app.whenReady().then(async () => {
   registerDirectoryHandlers();
   registerDownloaderHandlers();
   registerDownloadQueueHandlers();
-  registerEtcHandlers(mainWindow);
-  registerDebugDataHandlers();
+  registerEtcHandlers();
+  registerDesktopDialogHandlers();
+  registerDesktopShellHandlers(mainWindow);
+  registerDesktopExternalViewerHandlers();
   registerFeedbackHandlers();
   registerPresetHandlers();
   registerSeriesCollectionHandlers();
@@ -319,7 +318,7 @@ app.whenReady().then(async () => {
   registerDuplicatesHandlers();
   registerThumbnailHandlers();
   registerWindowHandlers(mainWindow, createViewerWindow, viewerWindows);
-  registerSubscriptionHandlers(mainWindow);
+  registerSubscriptionHandlers(mainWindow.webContents);
   registerMobileWebHandlers();
   registerEhentaiHandlers();
   setExSubscriptionSource(ehSubscriptionSource);
@@ -414,21 +413,6 @@ app.whenReady().then(async () => {
     const useLock = configStore.get("useAppLock");
     const passwordSet = !!configStore.get("appLockPassword");
     return useLock && passwordSet;
-  });
-
-  ipcMain.handle("open-folder", async (_event, folderPath: string) => {
-    try {
-      const result = await shell.openPath(folderPath);
-      if (result) {
-        console.error(`Failed to open folder: ${result}`);
-        return { success: false, error: result };
-      }
-      return { success: true };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(`Error opening folder ${folderPath}:`, error);
-      return { success: false, error: message };
-    }
   });
 
   // 앱 시작 시 라이브러리 자동 스캔 (비동기로 실행하여 UI 로딩 차단 방지)

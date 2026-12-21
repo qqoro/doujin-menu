@@ -1,7 +1,6 @@
-import { ipcMain } from "electron";
 import fs from "fs/promises";
 import db from "../db/index.js";
-import { console } from "../main.js";
+import { ipc, log as console } from "../platform/index.js";
 import { formatInfoContent, toInfoFields } from "../parsers/infoTxtFormat.js";
 import { parseInfoTxt } from "../parsers/infoTxtParser.js";
 import {
@@ -151,10 +150,10 @@ export const handleSaveBookInfoFile = async ({
 };
 
 export function registerBookInfoHandlers() {
-  ipcMain.handle("get-book-info-file", (_event, bookId: number) =>
+  ipc.handle("get-book-info-file", (_event, bookId: number) =>
     handleGetBookInfoFile(bookId),
   );
-  ipcMain.handle("save-book-info-file", (_event, payload) =>
+  ipc.handle("save-book-info-file", (_event, payload) =>
     handleSaveBookInfoFile(payload),
   );
 }

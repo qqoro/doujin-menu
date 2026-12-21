@@ -1,9 +1,8 @@
-import { ipcMain } from "electron";
 import fs from "fs/promises";
 import path from "path";
 import type { DuplicateBookInfo, DuplicateGroup } from "../../types/ipc.js";
 import db from "../db/index.js";
-import { console } from "../main.js";
+import { ipc, log as console } from "../platform/index.js";
 import {
   groupByHamming,
   type CoverHashItem,
@@ -296,8 +295,8 @@ export const handleDeleteDuplicateBooks = async (
 };
 
 export function registerDuplicatesHandlers() {
-  ipcMain.handle("get-duplicate-groups", () => handleGetDuplicateGroups());
-  ipcMain.handle(
+  ipc.handle("get-duplicate-groups", () => handleGetDuplicateGroups());
+  ipc.handle(
     "delete-duplicate-books",
     (_event, params: { bookIds: number[]; permanent: boolean }) =>
       handleDeleteDuplicateBooks(params.bookIds, params.permanent),

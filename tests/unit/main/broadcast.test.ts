@@ -1,13 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const windowSend = vi.fn();
-
-vi.mock("electron", () => ({
-  BrowserWindow: {
-    getAllWindows: () => [{ webContents: { send: windowSend } }],
-  },
-}));
-
+import { installTestPlatform } from "../../../src/main/platform/test-utils.js";
 import { broadcast, broadcastWeb } from "../../../src/main/utils/broadcast.js";
+
+const windowSend = vi.fn();
 import { addWebClient } from "../../../src/main/web/eventHub.js";
 
 describe("broadcast", () => {
@@ -16,6 +11,7 @@ describe("broadcast", () => {
 
   beforeEach(() => {
     windowSend.mockReset();
+    installTestPlatform({ windows: () => [{ send: windowSend }] });
     chunks = [];
     remove = addWebClient({ id: "w", write: (c) => chunks.push(c) });
   });
@@ -28,6 +24,26 @@ describe("broadcast", () => {
     broadcast("books-updated");
 
     expect(windowSend).toHaveBeenCalledWith("books-updated");
+    expect(chunks).toEqual(['data: {"channel":"books-updated"}\n\n']);
+  });
+
+  it("열린 창이 여럿이면 전부에 보낸다", () => {
+    const viewerSend = vi.fn();
+    installTestPlatform({
+      windows: () => [{ send: windowSend }, { send: viewerSend }],
+    });
+
+    broadcast("download-queue-updated");
+
+    expect(windowSend).toHaveBeenCalledWith("download-queue-updated");
+    expect(viewerSend).toHaveBeenCalledWith("download-queue-updated");
+  });
+
+  it("창이 하나도 없어도 웹 클라이언트에는 보낸다", () => {
+    installTestPlatform({ windows: () => [] });
+
+    broadcast("books-updated");
+
     expect(chunks).toEqual(['data: {"channel":"books-updated"}\n\n']);
   });
 

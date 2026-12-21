@@ -1,6 +1,6 @@
 import fs from "fs/promises";
 import db from "../../db/index.js";
-import { console } from "../../main.js";
+import { log as console } from "../../platform/index.js";
 import { whereUnderPath } from "../../utils/libraryPath.js";
 import { fileMtimeOrNull, sidecarPathFor } from "../bookInfo/infoFile.js";
 import { pairRelocatedBooks, type RelinkPair } from "../bookRelink/pairing.js";

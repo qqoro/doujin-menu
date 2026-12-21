@@ -1,4 +1,4 @@
-import log from "electron-log";
+import { log } from "../../platform/index.js";
 import sharp from "sharp";
 import { EH_DEFAULT_WAIT_MS, enterEhWait, isEhWaiting } from "./ehWait.js";
 import { createEhGalleryThumbService } from "./galleryThumbService.js";

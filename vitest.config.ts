@@ -14,6 +14,7 @@ export default defineConfig({
   test: {
     environment: "node", // Changed to node for main process testing
     globals: true, // Allows using describe, it, expect without importing
+    setupFiles: ["./tests/setup/platform.ts"],
     coverage: {
       provider: "v8", // Use v8 for coverage
       reporter: ["text", "json", "html"], // Output formats

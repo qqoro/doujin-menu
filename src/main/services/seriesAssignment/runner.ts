@@ -1,4 +1,4 @@
-import { app } from "electron";
+import { platform } from "../../platform/index.js";
 import { fileURLToPath } from "url";
 import { Worker } from "worker_threads";
 import type { SeriesRange } from "../../../types/ipc.js";
@@ -70,7 +70,7 @@ export function runSeriesJob(
     const dbPath =
       process.env.NODE_ENV === "development"
         ? "./dev.sqlite3"
-        : app.getPath("userData") + "/database.db";
+        : platform().paths.userData + "/database.db";
     const result = await runInWorker({
       dbPath,
       job,

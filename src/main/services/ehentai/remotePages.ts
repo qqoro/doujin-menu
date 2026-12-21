@@ -1,5 +1,4 @@
-import { app } from "electron";
-import log from "electron-log";
+import { log, platform } from "../../platform/index.js";
 import path from "path";
 import { EH_DEFAULT_WAIT_MS, enterEhWait, isEhWaiting } from "./ehWait.js";
 import { EH_REFERER, galleryUrl } from "./hosts.js";
@@ -15,7 +14,7 @@ import { getEhToken } from "./tokens.js";
  */
 export const ehRemotePages = createEhRemotePageService({
   cacheDir: () =>
-    path.join(app.getPath("userData"), "downloader_temp_thumbnails"),
+    path.join(platform().paths.userData, "downloader_temp_thumbnails"),
   getToken: getEhToken,
   openGallery: async (gid, token) => {
     const client = getEhClient();

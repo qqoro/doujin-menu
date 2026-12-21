@@ -1,4 +1,4 @@
-import log from "electron-log";
+import { log } from "../../platform/index.js";
 import fs from "fs/promises";
 import type { Knex } from "knex";
 import type { Book } from "../../db/types.js";

@@ -22,16 +22,7 @@ import {
   restoreBooksOnlineUnderPath,
 } from "../../../src/main/services/bookScan/offline.js";
 
-// electron 모듈 모킹
-vi.mock("electron", () => ({
-  app: { getPath: () => "/mock/userData", getAppPath: () => "" },
-  ipcMain: { handle: vi.fn() },
-  dialog: { showOpenDialog: vi.fn() },
-  shell: {},
-  BrowserWindow: { getAllWindows: vi.fn(() => []) },
-}));
-
-import { BrowserWindow } from "electron";
+import { installTestPlatform } from "../../../src/main/platform/test-utils.js";
 
 // console mock (main.ts에서 export)
 vi.mock("../../../src/main/main.js", () => ({
@@ -221,18 +212,16 @@ describe("오프라인 라이브러리 보존", () => {
   });
 
   describe("오프라인/온라인 전환 시 UI 즉시 갱신 브로드캐스트", () => {
-    // 가짜 렌더러 창: webContents.send 호출 여부로 브로드캐스트 검증
-    let sendSpy: ReturnType<typeof vi.fn>;
+    // 가짜 렌더러 창: send 호출 여부로 브로드캐스트 검증
+    let sendSpy: ReturnType<typeof vi.fn<(channel: string) => void>>;
 
     beforeEach(() => {
       sendSpy = vi.fn();
-      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([
-        { webContents: { send: sendSpy } } as unknown as Electron.BrowserWindow,
-      ]);
+      installTestPlatform({ windows: () => [{ send: sendSpy }] });
     });
 
     afterEach(() => {
-      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([]);
+      installTestPlatform({ windows: () => [] });
     });
 
     it("오프라인 마킹 시 books-updated를 브로드캐스트", async () => {

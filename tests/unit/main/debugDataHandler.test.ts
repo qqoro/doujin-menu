@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import * as yauzl from "yauzl";
+import { installTestPlatform } from "../../../src/main/platform/test-utils.js";
 
 const tempDir = mkdtempSync(join(tmpdir(), "doujin-menu-debug-test-"));
 const logPath = join(tempDir, "main.log");
@@ -11,22 +12,21 @@ writeFileSync(logPath, "log line");
 writeFileSync(dbPath, "sqlite bytes");
 
 vi.mock("electron", () => ({
-  app: {
-    getPath: () => tempDir,
-    getVersion: () => "1.29.1",
-    getLocale: () => "ko",
-  },
   BrowserWindow: { fromWebContents: vi.fn() },
   dialog: { showSaveDialog: vi.fn() },
   ipcMain: { handle: vi.fn() },
 }));
 
-vi.mock("electron-log", () => ({
-  default: {
-    error: vi.fn(),
-    transports: { file: { getFile: () => ({ path: logPath }) } },
+installTestPlatform({
+  paths: {
+    userData: tempDir,
+    temp: tempDir,
+    logs: tempDir,
+    logFile: logPath,
+    migrations: tempDir,
   },
-}));
+  app: { version: "1.29.1", locale: "ko", isPackaged: false },
+});
 
 const raw = vi.fn();
 vi.mock("../../../src/main/db/index.ts", () => {

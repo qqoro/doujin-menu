@@ -9,7 +9,7 @@ import {
 } from "vitest";
 import type { Knex } from "knex";
 
-// configHandler가 import 시점에 new Store()를 호출하므로 mock보다 먼저 만들어 둔다
+// configHandler가 import 시점에 저장소를 만들므로 mock보다 먼저 만들어 둔다
 const mockStoreInstance = vi.hoisted(() => ({
   store: {},
   get: vi.fn(),
@@ -17,11 +17,11 @@ const mockStoreInstance = vi.hoisted(() => ({
   delete: vi.fn(),
 }));
 
-vi.mock("electron-store", () => ({
-  default: vi.fn(function () {
-    return mockStoreInstance;
-  }),
-}));
+await vi.hoisted(async () => {
+  const { installTestPlatform } =
+    await import("../../../src/main/platform/test-utils.js");
+  installTestPlatform({ createStore: () => mockStoreInstance as never });
+});
 
 vi.mock("electron", () => ({
   app: { getPath: vi.fn(() => "/mock/user/data") },

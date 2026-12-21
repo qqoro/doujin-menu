@@ -1,4 +1,3 @@
-import { app, ipcMain } from "electron";
 import fs from "fs/promises";
 import os from "os"; // os 모듈 임포트
 import PQueue from "p-queue"; // p-queue 임포트
@@ -6,7 +5,7 @@ import path, { dirname } from "path";
 import { fileURLToPath } from "url"; // fileURLToPath 임포트
 import { Worker } from "worker_threads"; // Worker 임포트
 import db from "../db/index.js";
-import { console } from "../main.js";
+import { ipc, log as console, platform } from "../platform/index.js";
 import { broadcast } from "../utils/broadcast.js";
 import { isImageFile, sortImageFiles } from "../utils/imageFiles.js";
 import { extractCoverFromZip } from "../services/bookScan/zipBook.js";
@@ -115,7 +114,7 @@ const releaseWorker = (worker: Worker) => {
   }
 };
 
-const thumbnailDir = path.join(app.getPath("userData"), "thumbnails");
+const thumbnailDir = path.join(platform().paths.userData, "thumbnails");
 
 /**
  * 특정 책 ID에 대한 썸네일을 생성하고 DB를 업데이트합니다.
@@ -154,11 +153,11 @@ export async function generateThumbnailForBook(bookId: number) {
       }
     } else if (ext === ".cbz" || ext === ".zip") {
       // 3-2. ZIP/CBZ 파일인 경우: 압축을 풀어 커버 이미지를 임시 폴더에 저장 후 사용
-      await fs.mkdir(path.join(app.getPath("userData"), "temp_cover"), {
+      await fs.mkdir(path.join(platform().paths.userData, "temp_cover"), {
         recursive: true,
       });
       tempCoverPath = path.join(
-        app.getPath("userData"),
+        platform().paths.userData,
         "temp_cover",
         `${book.id}_temp_cover.webp`,
       );
@@ -392,11 +391,11 @@ export const handleBackfillCoverHashes = async () => {
 export function registerThumbnailHandlers() {
   // 워커 풀은 getWorker()에서 첫 요청 때 만든다.
 
-  ipcMain.handle("generate-thumbnail", (_event, bookId) =>
+  ipc.handle("generate-thumbnail", (_event, bookId) =>
     handleGenerateThumbnail(bookId),
   );
-  ipcMain.handle("regenerate-all-thumbnails", (_event) =>
+  ipc.handle("regenerate-all-thumbnails", (_event) =>
     handleRegenerateAllThumbnails(),
   );
-  ipcMain.handle("backfill-cover-hashes", () => handleBackfillCoverHashes());
+  ipc.handle("backfill-cover-hashes", () => handleBackfillCoverHashes());
 }

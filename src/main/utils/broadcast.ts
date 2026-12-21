@@ -1,4 +1,4 @@
-import { BrowserWindow, type WebContents } from "electron";
+import { platform, type PushTarget } from "../platform/index.js";
 import type { IpcListenChannels } from "../../types/ipc.js";
 import { publishWeb } from "../web/eventHub.js";
 
@@ -17,8 +17,8 @@ export function broadcast<K extends keyof IpcListenChannels>(
   channel: K,
   ...args: BroadcastArgs<K>
 ): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.webContents.send(channel, ...args);
+  for (const target of platform().windows()) {
+    target.send(channel, ...args);
   }
   publishWeb(channel, args[0]);
 }
@@ -39,9 +39,9 @@ export function broadcastWeb<K extends keyof IpcListenChannels>(
  * 경우(`event.sender`)처럼 대상이 정해져 있을 때 쓴다.
  */
 export function sendTo<K extends keyof IpcListenChannels>(
-  webContents: WebContents,
+  target: PushTarget,
   channel: K,
   ...args: BroadcastArgs<K>
 ): void {
-  webContents.send(channel, ...args);
+  target.send(channel, ...args);
 }

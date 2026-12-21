@@ -3,20 +3,24 @@ import { existsSync, mkdtempSync } from "fs";
 import { writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
+import { installTestPlatform } from "../../../src/main/platform/test-utils.js";
 
 const tempDir = mkdtempSync(join(tmpdir(), "doujin-menu-feedback-test-"));
 
 vi.mock("electron", () => ({
-  app: {
-    getPath: () => tempDir,
-    getVersion: () => "1.29.1",
-  },
   ipcMain: { handle: vi.fn() },
 }));
 
-vi.mock("electron-log", () => ({
-  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-}));
+installTestPlatform({
+  paths: {
+    userData: tempDir,
+    temp: tempDir,
+    logs: tempDir,
+    logFile: join(tempDir, "main.log"),
+    migrations: tempDir,
+  },
+  app: { version: "1.29.1", locale: "ko", isPackaged: false },
+});
 
 const mockWriteDebugArchive = vi.fn(
   async (path: string, _includeDb: boolean) => {

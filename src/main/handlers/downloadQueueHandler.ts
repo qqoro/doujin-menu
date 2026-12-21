@@ -1,4 +1,3 @@
-import { ipcMain } from "electron";
 import fs from "fs/promises";
 import path from "path";
 import type {
@@ -7,7 +6,7 @@ import type {
   IpcChannels,
 } from "../../types/ipc.js";
 import db from "../db/index.js";
-import { console } from "../main.js";
+import { ipc, log as console } from "../platform/index.js";
 import { broadcast } from "../utils/broadcast.js";
 import { hitomi } from "../services/hitomi/client.js";
 import { toDownloadNameSource } from "../services/hitomi/gallery.js";
@@ -646,21 +645,21 @@ export async function initializeDownloadQueue() {
  * 다운로드 큐 핸들러 등록
  */
 export function registerDownloadQueueHandlers() {
-  ipcMain.handle("get-download-queue", handleGetDownloadQueue);
-  ipcMain.handle("add-to-download-queue", (_event, params) =>
+  ipc.handle("get-download-queue", handleGetDownloadQueue);
+  ipc.handle("add-to-download-queue", (_event, params) =>
     handleAddToDownloadQueue(params),
   );
-  ipcMain.handle("remove-from-download-queue", (_event, queueId) =>
+  ipc.handle("remove-from-download-queue", (_event, queueId) =>
     handleRemoveFromDownloadQueue(queueId),
   );
-  ipcMain.handle("pause-download", (_event, queueId) =>
+  ipc.handle("pause-download", (_event, queueId) =>
     handlePauseDownload(queueId),
   );
-  ipcMain.handle("resume-download", (_event, queueId) =>
+  ipc.handle("resume-download", (_event, queueId) =>
     handleResumeDownload(queueId),
   );
-  ipcMain.handle("retry-download", (_event, queueId) =>
+  ipc.handle("retry-download", (_event, queueId) =>
     handleRetryDownload(queueId),
   );
-  ipcMain.handle("clear-completed-downloads", handleClearCompletedDownloads);
+  ipc.handle("clear-completed-downloads", handleClearCompletedDownloads);
 }

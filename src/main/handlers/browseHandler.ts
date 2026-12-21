@@ -1,5 +1,5 @@
+import { ipc } from "../platform/index.js";
 import db from "../db/index.js";
-import { ipcMain } from "electron";
 import type { BrowseItem } from "../../types/ipc.js";
 
 /**
@@ -58,17 +58,11 @@ export const handleGetGroupsWithCount = () =>
   getNamesWithCover("Group", "BookGroup", "group_id");
 
 export function registerBrowseHandlers() {
-  ipcMain.handle("get-artists-with-count", (_event) =>
-    handleGetArtistsWithCount(),
-  );
-  ipcMain.handle("get-tags-with-count", (_event) => handleGetTagsWithCount());
-  ipcMain.handle("get-series-with-count", (_event) =>
-    handleGetSeriesWithCount(),
-  );
-  ipcMain.handle("get-characters-with-count", (_event) =>
+  ipc.handle("get-artists-with-count", (_event) => handleGetArtistsWithCount());
+  ipc.handle("get-tags-with-count", (_event) => handleGetTagsWithCount());
+  ipc.handle("get-series-with-count", (_event) => handleGetSeriesWithCount());
+  ipc.handle("get-characters-with-count", (_event) =>
     handleGetCharactersWithCount(),
   );
-  ipcMain.handle("get-groups-with-count", (_event) =>
-    handleGetGroupsWithCount(),
-  );
+  ipc.handle("get-groups-with-count", (_event) => handleGetGroupsWithCount());
 }

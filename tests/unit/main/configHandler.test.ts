@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { installTestPlatform } from "../../../src/main/platform/test-utils.js";
 
 // electron-store 모킹
 const mockGet = vi.fn();
@@ -17,12 +18,16 @@ const mockStoreInstance = {
   delete: mockDelete,
 };
 
-vi.mock("electron-store", () => ({
-  // new Store(...)로 생성되므로 화살표 함수를 쓰면 생성자가 아니라며 실패한다
-  default: vi.fn(function () {
-    return mockStoreInstance;
-  }),
-}));
+installTestPlatform({
+  createStore: () => mockStoreInstance as never,
+  paths: {
+    userData: "/mock/user/data",
+    temp: "/mock/temp",
+    logs: "/mock/logs",
+    logFile: "/mock/logs/main.log",
+    migrations: "/mock/migrations",
+  },
+});
 
 // electron 모듈 모킹 (dialog, app 등)
 vi.mock("electron", () => ({

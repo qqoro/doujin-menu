@@ -9,7 +9,7 @@ import fs from "fs/promises";
 import path from "path";
 import type { GalleryDto } from "../../../types/ipc.js";
 import { store as configStore } from "../../handlers/configHandler.js";
-import { console } from "../../main.js";
+import { log as console } from "../../platform/index.js";
 import { broadcast } from "../../utils/broadcast.js";
 import { buildGalleryDownloadPath } from "../../utils/index.js";
 import { finalizeDownload } from "../download/finalize.js";

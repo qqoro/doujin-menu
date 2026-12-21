@@ -1,5 +1,4 @@
-import { app } from "electron";
-import log from "electron-log";
+import { log, platform } from "../../platform/index.js";
 import path from "path";
 import { hitomi } from "./client.js";
 import { resolvePageUrl } from "./gallery.js";
@@ -11,7 +10,7 @@ import { createRemotePageService } from "./remotePageService.js";
  */
 export const remotePages = createRemotePageService({
   cacheDir: () =>
-    path.join(app.getPath("userData"), "downloader_temp_thumbnails"),
+    path.join(platform().paths.userData, "downloader_temp_thumbnails"),
   retrieveGallery: (galleryId) => hitomi.galleries.retrieve(galleryId),
   resolveUrl: resolvePageUrl,
   onError: (message, error) => log.warn(`[RemotePages] ${message}`, error),

@@ -1,4 +1,3 @@
-import { ipcMain, shell } from "electron";
 import fs from "fs/promises";
 import type { Knex } from "knex";
 import type { Book, FilterParams } from "../../types/ipc.js";
@@ -6,7 +5,7 @@ import db from "../db/index.js";
 import { applySearchTerms } from "../services/bookSearch/searchConditions.js";
 import { parseSearchQuery } from "../services/bookSearch/searchQuery.js";
 import { READ_STATUS_CONDITIONS } from "../services/readStatus.js";
-import { console } from "../main.js";
+import { ipc, log as console, platform } from "../platform/index.js";
 import {
   fileMtimeOrNull,
   sidecarPathFor,
@@ -712,19 +711,6 @@ export const handleSetBookRating = async ({
   }
 };
 
-export const handleOpenBookFolder = async (bookPath: string) => {
-  try {
-    // shell.showItemInFolder는 파일 관리자에서 해당 항목을 보여줍니다.
-    // 파일 경로를 제공하면 해당 파일이 선택(포커스)됩니다.
-    shell.showItemInFolder(bookPath);
-    return { success: true };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`Error showing item in folder ${bookPath}:`, error);
-    return { success: false, error: message };
-  }
-};
-
 export const handleAddBookHistory = async (bookId: number) => {
   try {
     // 읽음 기록 비활성화 시 건너뛰기
@@ -952,7 +938,7 @@ export const handleDeleteBook = async (
             await fs.unlink(book.path);
           }
         } else {
-          await shell.trashItem(book.path);
+          await platform().trashItem(book.path);
         }
       } catch (fileError) {
         const code = (fileError as NodeJS.ErrnoException).code;
@@ -979,7 +965,7 @@ export const handleDeleteBook = async (
           if (options?.permanent) {
             await fs.unlink(sidecar);
           } else {
-            await shell.trashItem(sidecar);
+            await platform().trashItem(sidecar);
           }
         } catch (sidecarError) {
           console.error(`[Main] Failed to delete ${sidecar}:`, sidecarError);
@@ -1023,62 +1009,55 @@ export const handleDeleteBook = async (
 };
 
 export function registerBookHandlers() {
-  ipcMain.handle("get-books", (_event, params) => handleGetBooks(params));
-  ipcMain.handle("get-book", (_event, bookId) => handleGetBook(bookId));
-  ipcMain.handle("get-tags", (_event) => handleGetTags());
-  ipcMain.handle("get-artists", (_event) => handleGetArtists());
-  ipcMain.handle("get-series", (_event) => handleGetSeries());
-  ipcMain.handle("get-groups", (_event) => handleGetGroups());
-  ipcMain.handle("get-characters", (_event) => handleGetCharacters());
-  ipcMain.handle("get-types", (_event) => handleGetTypes());
-  ipcMain.handle("get-languages", (_event) => handleGetLanguages());
-  ipcMain.handle("get-book-page-paths", (_event, bookId) =>
+  ipc.handle("get-books", (_event, params) => handleGetBooks(params));
+  ipc.handle("get-book", (_event, bookId) => handleGetBook(bookId));
+  ipc.handle("get-tags", (_event) => handleGetTags());
+  ipc.handle("get-artists", (_event) => handleGetArtists());
+  ipc.handle("get-series", (_event) => handleGetSeries());
+  ipc.handle("get-groups", (_event) => handleGetGroups());
+  ipc.handle("get-characters", (_event) => handleGetCharacters());
+  ipc.handle("get-types", (_event) => handleGetTypes());
+  ipc.handle("get-languages", (_event) => handleGetLanguages());
+  ipc.handle("get-book-page-paths", (_event, bookId) =>
     handleGetBookPagePaths(bookId),
   );
-  ipcMain.handle("update-book-current-page", (_event, params) =>
+  ipc.handle("update-book-current-page", (_event, params) =>
     handleUpdateBookCurrentPage(params),
   );
-  ipcMain.handle("get-book-current-page", (_event, bookId) =>
+  ipc.handle("get-book-current-page", (_event, bookId) =>
     handleGetBookCurrentPage(bookId),
   );
-  ipcMain.handle("get-library-folder-stats", (_event, folderPath) =>
+  ipc.handle("get-library-folder-stats", (_event, folderPath) =>
     handleGetLibraryFolderStats(folderPath),
   );
-  ipcMain.handle("get-next-book", (_event, params) =>
-    handleGetNextBook(params),
-  );
-  ipcMain.handle("get-prev-book", (_event, params) =>
-    handleGetPrevBook(params),
-  );
-  ipcMain.handle("get-random-book", (_event, filter) =>
+  ipc.handle("get-next-book", (_event, params) => handleGetNextBook(params));
+  ipc.handle("get-prev-book", (_event, params) => handleGetPrevBook(params));
+  ipc.handle("get-random-book", (_event, filter) =>
     handleGetRandomBook(filter),
   );
-  ipcMain.handle("toggle-book-favorite", (_event, params) =>
+  ipc.handle("toggle-book-favorite", (_event, params) =>
     handleToggleBookFavorite(params),
   );
-  ipcMain.handle("set-book-rating", (_event, params) =>
+  ipc.handle("set-book-rating", (_event, params) =>
     handleSetBookRating(params),
   );
-  ipcMain.handle("open-book-folder", (_event, bookPath) =>
-    handleOpenBookFolder(bookPath),
-  );
-  ipcMain.handle("add-book-history", (_event, bookId) =>
+  ipc.handle("add-book-history", (_event, bookId) =>
     handleAddBookHistory(bookId),
   );
-  ipcMain.handle("check-book-exists-by-hitomi-id", (_event, hitomiId) =>
+  ipc.handle("check-book-exists-by-hitomi-id", (_event, hitomiId) =>
     handleCheckBookExistsByHitomiId(hitomiId),
   );
-  ipcMain.handle("check-books-exist-by-hitomi-ids", (_event, hitomiIds) =>
+  ipc.handle("check-books-exist-by-hitomi-ids", (_event, hitomiIds) =>
     handleCheckBooksExistByHitomiIds(hitomiIds),
   );
-  ipcMain.handle("delete-book", (_event, { bookId, permanent }) =>
+  ipc.handle("delete-book", (_event, { bookId, permanent }) =>
     handleDeleteBook(bookId, { permanent }),
   );
-  ipcMain.handle("get-book-history", (_event, params) =>
+  ipc.handle("get-book-history", (_event, params) =>
     handleGetBookHistory(params),
   );
-  ipcMain.handle("delete-book-history", (_event, historyId) =>
+  ipc.handle("delete-book-history", (_event, historyId) =>
     handleDeleteBookHistory(historyId),
   );
-  ipcMain.handle("clear-book-history", () => handleClearBookHistory());
+  ipc.handle("clear-book-history", () => handleClearBookHistory());
 }

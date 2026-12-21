@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import db from "../../db/index.js";
 import { generateThumbnailForBook } from "../../handlers/thumbnailHandler.js";
-import { console } from "../../main.js";
+import { log as console } from "../../platform/index.js";
 import { broadcast } from "../../utils/broadcast.js";
 import { readBookFromDisk } from "./bookReader.js";
 import { writeScannedBook } from "./bookWriter.js";

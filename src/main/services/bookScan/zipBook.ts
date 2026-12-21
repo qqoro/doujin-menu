@@ -1,6 +1,6 @@
 import fs from "fs/promises";
 import yauzl from "yauzl";
-import { console } from "../../main.js";
+import { log as console } from "../../platform/index.js";
 import { readZipPage } from "../../utils/zipPages.js";
 
 // 엔트리 순서상 첫 이미지를 쓰면 압축 순서에 따라 표지가 1페이지와 어긋난다.

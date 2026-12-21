@@ -1,38 +1,9 @@
-import { dialog, ipcMain } from "electron";
 import db from "../db/index.js";
-import { console } from "../main.js";
+import { ipc, log as console } from "../platform/index.js";
 import { scanDirectory, scanFile } from "../services/bookScan/libraryScan.js";
 import { isPathAccessible } from "../services/bookScan/offline.js";
 import { broadcast } from "../utils/broadcast.js";
 import { whereUnderPath } from "../utils/libraryPath.js";
-
-export const handleAddBooksFromDirectory = async () => {
-  const { filePaths } = await dialog.showOpenDialog({
-    properties: ["openDirectory"],
-  });
-
-  if (!filePaths || filePaths.length === 0) {
-    return;
-  }
-
-  const directoryPath = filePaths[0];
-  const { added, updated, deleted } = await scanDirectory(directoryPath);
-  console.log(
-    `[Main] ${directoryPath}에 대한 초기 스캔 완료: 추가 ${added}, 업데이트 ${updated}, 삭제 ${deleted}`,
-  );
-};
-
-export const handleSelectFolder = async () => {
-  const { filePaths } = await dialog.showOpenDialog({
-    properties: ["openDirectory"],
-  });
-
-  if (filePaths && filePaths.length > 0) {
-    return { success: true, path: filePaths[0] };
-  } else {
-    return { success: false };
-  }
-};
 
 export const handleRescanLibraryFolder = async (folderPath: string) => {
   try {
@@ -100,14 +71,10 @@ export const handleRescanBookMetadata = async (bookId: number) => {
 };
 
 export function registerDirectoryHandlers() {
-  ipcMain.handle("add-books-from-directory", (_event) =>
-    handleAddBooksFromDirectory(),
-  );
-  ipcMain.handle("select-folder", (_event) => handleSelectFolder());
-  ipcMain.handle("rescan-library-folder", (_event, folderPath) =>
+  ipc.handle("rescan-library-folder", (_event, folderPath) =>
     handleRescanLibraryFolder(folderPath),
   );
-  ipcMain.handle("rescan-book-metadata", (_event, bookId: number) =>
+  ipc.handle("rescan-book-metadata", (_event, bookId: number) =>
     handleRescanBookMetadata(bookId),
   );
 }

@@ -4,7 +4,7 @@
  * 상태는 전부 프로세스 메모리다 — 신작도 피드도 DB에 쌓지 않는다.
  * 구독 검색을 다시 돌리면 나오는 정보라 저장할 이유가 없다.
  */
-import type { WebContents } from "electron";
+import type { PushTarget } from "../../platform/index.js";
 import type { Tag } from "node-hitomi";
 import db from "../../db/index.js";
 import { store as configStore } from "../../handlers/configHandler.js";
@@ -51,7 +51,7 @@ let notifiedCount = 0;
 let cycleInFlight: Promise<void> | null = null;
 
 let timer: NodeJS.Timeout | null = null;
-let toastTarget: WebContents | null = null;
+let toastTarget: PushTarget | null = null;
 
 /** EX 검색. 앱이 시작할 때 연결한다. 없으면 히토미만 본다 */
 let exSource: ExSubscriptionSource | null = null;
@@ -70,7 +70,7 @@ export const setExSubscriptionSource = (
 };
 
 /** 토스트를 받을 창. 뷰어 창에 알림이 겹치지 않도록 메인 창만 지정한다 */
-export const setToastTarget = (webContents: WebContents | null): void => {
+export const setToastTarget = (webContents: PushTarget | null): void => {
   toastTarget = webContents;
 };
 

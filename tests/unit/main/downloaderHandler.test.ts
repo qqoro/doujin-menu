@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { installTestPlatform } from "../../../src/main/platform/test-utils.js";
 
 // galleries.list에 실제로 전달된 옵션을 검사하기 위한 스파이
 const mockGalleryList = vi.fn();
@@ -18,12 +19,16 @@ vi.mock("../../../src/main/services/hitomi/client.js", async () => {
 /** galleries.list는 ID가 아니라 참조 객체를 돌려준다 */
 const toReferences = (ids: number[]) => ids.map((id) => ({ id }));
 
-// console은 main.ts에서 export된다 (기존 테스트 패턴).
-// vi.mock 팩토리는 hoist되지만 실제 호출은 import 시점이라 위 const를 참조해도 안전하다.
 const mockConsoleWarn = vi.fn();
-vi.mock("../../../src/main/main.js", () => ({
-  console: { log: vi.fn(), warn: mockConsoleWarn, error: vi.fn() },
-}));
+installTestPlatform({
+  log: {
+    debug: vi.fn(),
+    info: vi.fn(),
+    log: vi.fn(),
+    warn: mockConsoleWarn,
+    error: vi.fn(),
+  },
+});
 
 vi.mock("electron", () => ({
   app: { getPath: vi.fn(() => "/mock/userData") },
@@ -178,6 +183,17 @@ describe("블랙리스트 주입", () => {
     });
 
     expect(mockConsoleWarn).not.toHaveBeenCalled();
+  });
+
+  it("파싱할 수 없는 블랙리스트 태그는 건너뛰고 경고를 남긴다", async () => {
+    withBlacklist(["female:Bad_Name"]);
+
+    await handleSearchGalleries({
+      searchQuery: "language:korean",
+    });
+
+    expect(mockConsoleWarn).toHaveBeenCalledTimes(1);
+    expect(mockConsoleWarn.mock.calls[0][0]).toContain("female:Bad_Name");
   });
 
   it("id: 검색은 블랙리스트를 타지 않는다", async () => {

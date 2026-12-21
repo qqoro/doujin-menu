@@ -3,7 +3,7 @@ import fs from "fs/promises";
 import type { Knex } from "knex";
 import path from "path";
 import db from "../../db/index.js";
-import { console } from "../../main.js";
+import { log as console } from "../../platform/index.js";
 import { fileMtimeOrNull, sidecarPathFor } from "../bookInfo/infoFile.js";
 import { readBookFromDisk } from "./bookReader.js";
 import { writeScannedBook, type ScannedBook } from "./bookWriter.js";

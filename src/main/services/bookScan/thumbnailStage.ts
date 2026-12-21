@@ -2,7 +2,7 @@ import os from "os";
 import PQueue from "p-queue";
 import db from "../../db/index.js";
 import { generateThumbnailForBook } from "../../handlers/thumbnailHandler.js";
-import { console } from "../../main.js";
+import { log as console } from "../../platform/index.js";
 import { whereUnderPath } from "../../utils/libraryPath.js";
 import type { ScanProgress } from "./scanProgress.js";
 

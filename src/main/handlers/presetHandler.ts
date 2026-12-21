@@ -1,7 +1,6 @@
-import { ipcMain } from "electron";
 import type { Preset } from "../../types/ipc.js";
 import db from "../db/index.js";
-import { console } from "../main.js";
+import { ipc, log as console } from "../platform/index.js";
 
 export const handleGetPresets = async () => {
   try {
@@ -48,10 +47,8 @@ export const handleDeletePreset = async (id: number) => {
 };
 
 export function registerPresetHandlers() {
-  ipcMain.handle("get-presets", () => handleGetPresets());
-  ipcMain.handle("add-preset", (_event, preset) => handleAddPreset(preset));
-  ipcMain.handle("update-preset", (_event, preset) =>
-    handleUpdatePreset(preset),
-  );
-  ipcMain.handle("delete-preset", (_event, id) => handleDeletePreset(id));
+  ipc.handle("get-presets", () => handleGetPresets());
+  ipc.handle("add-preset", (_event, preset) => handleAddPreset(preset));
+  ipc.handle("update-preset", (_event, preset) => handleUpdatePreset(preset));
+  ipc.handle("delete-preset", (_event, id) => handleDeletePreset(id));
 }

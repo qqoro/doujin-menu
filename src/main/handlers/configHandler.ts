@@ -1,6 +1,6 @@
 import crypto from "crypto";
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
-import Store from "electron-store";
+import { ipc, platform } from "../platform/index.js";
+
 import { existsSync } from "fs";
 import fs from "fs/promises";
 import path from "path";
@@ -179,7 +179,7 @@ const defaults: Config = {
   ehentaiWaitReason: null,
 };
 
-export const store = new Store<Config>({
+export const store = platform().createStore<Config>({
   defaults,
 });
 
@@ -199,7 +199,7 @@ export const getDbPath = () => {
   if (isDevelopment) {
     return path.resolve(process.cwd(), "dev.sqlite3");
   } else {
-    return path.join(app.getPath("userData"), "database.db");
+    return path.join(platform().paths.userData, "database.db");
   }
 };
 
@@ -292,16 +292,8 @@ export const handleRescanAllMetadata = async () => {
   }
 };
 
-export const handleAddLibraryFolder = async () => {
-  const { filePaths } = await dialog.showOpenDialog({
-    title: "라이브러리 폴더 선택",
-    properties: ["openDirectory", "multiSelections"],
-  });
-
-  if (!filePaths || filePaths.length === 0) {
-    return { success: false, error: "No folder selected." };
-  }
-
+/** 이미 있는 폴더는 건너뛰고 나머지를 라이브러리 폴더로 등록한다 */
+export const addLibraryFolders = (filePaths: string[]) => {
   const currentFolders = store.get("libraryFolders", []);
   const addedFolders: string[] = [];
   const alreadyExistsFolders: string[] = [];
@@ -382,67 +374,7 @@ export const handleRemoveLibraryFolder = async (folderPath: string) => {
   }
 };
 
-export const handleSelectExternalImageViewer = async (
-  event: Electron.IpcMainInvokeEvent,
-) => {
-  const webContents = event.sender;
-  const { filePaths } = await dialog.showOpenDialog(
-    BrowserWindow.fromWebContents(webContents)!,
-    {
-      title: "이미지 뷰어 선택",
-      properties: ["openFile"],
-      filters: [{ name: "실행 파일", extensions: ["exe"] }],
-    },
-  );
-
-  if (!filePaths || filePaths.length === 0) {
-    return { success: false, error: "No program selected." };
-  }
-
-  const programPath = filePaths[0];
-  store.set("externalImageViewerPath", programPath);
-  return { success: true, data: programPath };
-};
-
-export const handleSelectExternalArchiveViewer = async (
-  event: Electron.IpcMainInvokeEvent,
-) => {
-  const webContents = event.sender;
-  const { filePaths } = await dialog.showOpenDialog(
-    BrowserWindow.fromWebContents(webContents)!,
-    {
-      title: "압축파일 뷰어 선택",
-      properties: ["openFile"],
-      filters: [{ name: "실행 파일", extensions: ["exe"] }],
-    },
-  );
-
-  if (!filePaths || filePaths.length === 0) {
-    return { success: false, error: "No program selected." };
-  }
-
-  const programPath = filePaths[0];
-  store.set("externalArchiveViewerPath", programPath);
-  return { success: true, data: programPath };
-};
-
-export const handleBackupDatabase = async (
-  event: Electron.IpcMainInvokeEvent,
-) => {
-  const webContents = event.sender;
-  const { filePaths } = await dialog.showOpenDialog(
-    BrowserWindow.fromWebContents(webContents)!,
-    {
-      title: "백업 저장 폴더 선택",
-      properties: ["openDirectory", "createDirectory"],
-    },
-  );
-
-  if (!filePaths || filePaths.length === 0) {
-    return { success: false, error: "No backup location selected." };
-  }
-
-  const backupDir = filePaths[0];
+export const backupDatabaseTo = async (backupDir: string) => {
   try {
     // wal 파일 커밋
     await db.raw(`PRAGMA wal_checkpoint(TRUNCATE);`);
@@ -452,7 +384,7 @@ export const handleBackupDatabase = async (
     const backupDbPath = path.join(backupDir, dbFileName);
     await fs.copyFile(dbPath, backupDbPath);
 
-    const configPath = path.join(app.getPath("userData"), "config.json");
+    const configPath = path.join(platform().paths.userData, "config.json");
     const backupConfigPath = path.join(backupDir, "config.json");
     if (existsSync(configPath)) {
       await fs.copyFile(configPath, backupConfigPath);
@@ -465,23 +397,7 @@ export const handleBackupDatabase = async (
   }
 };
 
-export const handleRestoreDatabase = async (
-  event: Electron.IpcMainInvokeEvent,
-) => {
-  const webContents = event.sender;
-  const { filePaths } = await dialog.showOpenDialog(
-    BrowserWindow.fromWebContents(webContents)!,
-    {
-      title: "복원할 백업 폴더 선택",
-      properties: ["openDirectory"],
-    },
-  );
-
-  if (!filePaths || filePaths.length === 0) {
-    return { success: false, error: "No backup folder selected." };
-  }
-
-  const backupDir = filePaths[0];
+export const restoreDatabaseFrom = async (backupDir: string) => {
   try {
     const dbPath = getDbPath();
     const dbFileName = isDevelopment ? "dev.sqlite3" : "database.db";
@@ -501,17 +417,14 @@ export const handleRestoreDatabase = async (
     await fs.copyFile(backupDbPath, dbPath);
 
     // 2. electron-store 설정 파일 복사
-    const configPath = path.join(app.getPath("userData"), "config.json");
+    const configPath = path.join(platform().paths.userData, "config.json");
     const backupConfigPath = path.join(backupDir, "config.json");
     if (existsSync(backupConfigPath)) {
       await fs.copyFile(backupConfigPath, configPath);
     }
 
     // 앱 재시작 (데이터베이스 및 설정 변경 사항 적용)
-    app.relaunch();
-    setTimeout(() => {
-      app.quit();
-    }, 100); // 100ms 지연 후 종료
+    platform().restart();
     return { success: true };
   } catch (error) {
     console.error("[ConfigHandler] Failed to restore data:", error);
@@ -531,22 +444,19 @@ export const handleResetAllData = async () => {
     }
 
     // 2. electron-store 설정 파일 삭제
-    const configPath = path.join(app.getPath("userData"), "config.json");
+    const configPath = path.join(platform().paths.userData, "config.json");
     if (existsSync(configPath)) {
       await fs.unlink(configPath);
     }
 
     // 3. 썸네일 캐시 폴더 삭제
-    const thumbnailDir = path.join(app.getPath("userData"), "thumbnails");
+    const thumbnailDir = path.join(platform().paths.userData, "thumbnails");
     if (existsSync(thumbnailDir)) {
       await fs.rm(thumbnailDir, { recursive: true, force: true });
     }
 
     // 4. 앱 재시작
-    app.relaunch();
-    setTimeout(() => {
-      app.quit();
-    }, 100); // 100ms 지연 후 종료
+    platform().restart();
 
     return { success: true };
   } catch (error) {
@@ -560,49 +470,33 @@ export const handleResetAllData = async () => {
  */
 export function registerConfigHandlers() {
   // 전체 설정 불러오기
-  ipcMain.handle("get-config", (_event) => handleGetConfig());
+  ipc.handle("get-config", (_event) => handleGetConfig());
   // 특정 설정 값 불러오기
-  ipcMain.handle("get-config-value", (_event, key) =>
-    handleGetConfigValue(key),
-  );
+  ipc.handle("get-config-value", (_event, key) => handleGetConfigValue(key));
   // 설정 저장하기
-  ipcMain.handle("set-config", (_event, params) => handleSetConfig(params));
+  ipc.handle("set-config", (_event, params) => handleSetConfig(params));
   // 경로가 라이브러리 폴더 안인지 확인
-  ipcMain.handle("is-path-in-library", (_event, targetPath) =>
+  ipc.handle("is-path-in-library", (_event, targetPath) =>
     store
       .get("libraryFolders", [])
       .some((folder) => isPathUnder(targetPath, folder)),
   );
   // 전체 메타데이터 재스캔
-  ipcMain.handle("rescan-all-metadata", (_event) => handleRescanAllMetadata());
-  // 라이브러리 폴더 추가
-  ipcMain.handle("add-library-folder", (_event) => handleAddLibraryFolder());
+  ipc.handle("rescan-all-metadata", (_event) => handleRescanAllMetadata());
   // 라이브러리 폴더 삭제
-  ipcMain.handle("remove-library-folder", (_event, folderPath) =>
+  ipc.handle("remove-library-folder", (_event, folderPath) =>
     handleRemoveLibraryFolder(folderPath),
   );
-  // 데이터베이스 백업
-  ipcMain.handle("backup-database", (event) => handleBackupDatabase(event));
-  // 데이터베이스 복원
-  ipcMain.handle("restore-database", (event) => handleRestoreDatabase(event));
   // 모든 데이터 초기화
-  ipcMain.handle("reset-all-data", (_event) => handleResetAllData());
+  ipc.handle("reset-all-data", (_event) => handleResetAllData());
   // 비밀번호 설정
-  ipcMain.handle("set-lock-password", (_event, password) =>
+  ipc.handle("set-lock-password", (_event, password) =>
     handleSetLockPassword(password),
   );
   // 비밀번호 초기화
-  ipcMain.handle("clear-lock-password", (_event) => handleClearLockPassword());
+  ipc.handle("clear-lock-password", (_event) => handleClearLockPassword());
   // 비밀번호 검증
-  ipcMain.handle("verify-lock-password", (_event, password) =>
+  ipc.handle("verify-lock-password", (_event, password) =>
     handleVerifyLockPassword(password),
-  );
-  // 이미지 뷰어 선택
-  ipcMain.handle("select-external-image-viewer", (event) =>
-    handleSelectExternalImageViewer(event),
-  );
-  // 압축파일 뷰어 선택
-  ipcMain.handle("select-external-archive-viewer", (event) =>
-    handleSelectExternalArchiveViewer(event),
   );
 }

@@ -10,7 +10,7 @@ vi.mock("electron", () => ({
 import {
   isAllowedExternalUrl,
   openExternalIfAllowed,
-} from "../../../src/main/utils/externalLink.js";
+} from "../../../../src/main/desktop/externalLink.js";
 
 describe("isAllowedExternalUrl", () => {
   it("허용 도메인의 https URL을 통과시킨다", () => {

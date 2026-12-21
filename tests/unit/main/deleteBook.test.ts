@@ -12,16 +12,7 @@ import fs from "fs/promises";
 import os from "os";
 import path from "path";
 
-// electron 모듈 모킹 (shell.trashItem 검증용)
-vi.mock("electron", () => ({
-  app: { getPath: () => "/mock/userData", getAppPath: () => "" },
-  ipcMain: { handle: vi.fn() },
-  dialog: { showOpenDialog: vi.fn() },
-  shell: { trashItem: vi.fn() },
-  BrowserWindow: { getAllWindows: vi.fn(() => []) },
-}));
-
-import { shell } from "electron";
+import { installTestPlatform } from "../../../src/main/platform/test-utils.js";
 
 // console mock (main.ts에서 export)
 vi.mock("../../../src/main/main.js", () => ({
@@ -48,7 +39,8 @@ import {
   seedBook,
 } from "../../../src/main/db/test-utils.js";
 
-const mockTrashItem = vi.mocked(shell.trashItem);
+const mockTrashItem = vi.fn<(path: string) => Promise<void>>();
+installTestPlatform({ trashItem: mockTrashItem, windows: () => [] });
 
 let db: Knex;
 
@@ -77,7 +69,7 @@ describe("handleDeleteBook 휴지통 기본화", () => {
     await db.destroy();
   });
 
-  it("기본 호출 시 shell.trashItem으로 휴지통 이동하고 DB 레코드를 삭제", async () => {
+  it("기본 호출 시 휴지통으로 이동하고 DB 레코드를 삭제", async () => {
     const filePath = await createTempFile();
     const book = await seedBook(db, { title: "휴지통 테스트", path: filePath });
     mockTrashItem.mockResolvedValue(undefined);

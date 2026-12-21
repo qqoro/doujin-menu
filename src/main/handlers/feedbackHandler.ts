@@ -1,5 +1,4 @@
-import { app, ipcMain } from "electron";
-import log from "electron-log";
+import { ipc, log, platform } from "../platform/index.js";
 import { readFile, stat, unlink } from "fs/promises";
 import path from "path";
 import type { FeedbackPayload, FeedbackResult } from "../../types/ipc.js";
@@ -17,7 +16,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function appVersion(): string {
   const portable = process.env.PORTABLE_EXECUTABLE_DIR ? " portable" : "";
-  return `${app.getVersion()}${portable}`;
+  return `${platform().app.version}${portable}`;
 }
 
 export async function submitFeedback(
@@ -43,7 +42,7 @@ export async function submitFeedback(
   form.set("version", appVersion());
 
   const archivePath = path.join(
-    app.getPath("temp"),
+    platform().paths.temp,
     `doujin-menu-feedback-${Date.now()}.dmd`,
   );
   try {
@@ -84,7 +83,7 @@ export async function submitFeedback(
 }
 
 export function registerFeedbackHandlers() {
-  ipcMain.handle("submit-feedback", (_event, payload: FeedbackPayload) =>
+  ipc.handle("submit-feedback", (_event, payload: FeedbackPayload) =>
     submitFeedback(payload),
   );
 }

@@ -1,9 +1,8 @@
-import { app, ipcMain } from "electron";
 import fs from "fs/promises";
 import { SortType } from "node-hitomi";
 import path from "path";
 import { pathToFileURL } from "url";
-import { console } from "../main.js";
+import { ipc, log as console, platform } from "../platform/index.js";
 import { broadcast } from "../utils/broadcast.js";
 import { buildGalleryDownloadPath } from "../utils/index.js";
 import { store as configStore } from "./configHandler.js";
@@ -449,7 +448,7 @@ export const handleDownloadTempThumbnail = async ({
 }) => {
   try {
     const tempDir = path.join(
-      app.getPath("userData"),
+      platform().paths.userData,
       "downloader_temp_thumbnails",
     );
     await fs.mkdir(tempDir, { recursive: true });
@@ -498,22 +497,22 @@ export const handleDownloadTempThumbnail = async ({
  */
 export async function registerDownloaderHandlers() {
   // 작품 검색 핸들러
-  ipcMain.handle("search-galleries", (_event, params) =>
+  ipc.handle("search-galleries", (_event, params) =>
     handleSearchGalleries(params),
   );
   // 작품 상세 정보 조회 핸들러
-  ipcMain.handle("get-gallery-details", (_event, galleryId) =>
+  ipc.handle("get-gallery-details", (_event, galleryId) =>
     handleGetGalleryDetails(galleryId),
   );
-  ipcMain.handle("get-gallery-page-sizes", (_event, galleryId) =>
+  ipc.handle("get-gallery-page-sizes", (_event, galleryId) =>
     handleGetGalleryPageSizes(galleryId),
   );
   // 작품 다운로드 핸들러
-  ipcMain.handle("download-gallery", (_event, params) =>
+  ipc.handle("download-gallery", (_event, params) =>
     handleDownloadGallery(params),
   );
   // 임시 썸네일 다운로드 핸들러
-  ipcMain.handle("download-temp-thumbnail", (_event, params) =>
+  ipc.handle("download-temp-thumbnail", (_event, params) =>
     handleDownloadTempThumbnail(params),
   );
 }

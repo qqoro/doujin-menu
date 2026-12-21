@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import db from "../../db/index.js";
 import { Book } from "../../db/types.js";
-import { console } from "../../main.js";
+import { log as console } from "../../platform/index.js";
 import { ParsedMetadata, parseInfoTxt } from "../../parsers/infoTxtParser.js";
 import { innerInfoPathFor, sidecarPathFor } from "../bookInfo/infoFile.js";
 import { cleanValue } from "./bookWriter.js";

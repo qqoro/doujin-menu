@@ -1,4 +1,4 @@
-import log from "electron-log";
+import { log } from "../platform/index.js";
 import fs from "fs/promises";
 import path from "path";
 import db from "../db/index.js";
