@@ -1,4 +1,4 @@
-import { ipc } from "../platform/index.js";
+import { ipc, log } from "../platform/index.js";
 import type { EhConnectionStatus, IpcChannels } from "../../types/ipc.js";
 import type { EhClient } from "../services/ehentai/client.js";
 import { parseEhCookie } from "../services/ehentai/cookies.js";
@@ -58,13 +58,14 @@ export const checkEhConnection = async ({
 
     const body = await response.text();
     const problem = classifyEhResponse(body, response.headers);
-    if (problem?.kind === "sadPanda") return "sadPanda";
-    if (problem) return "failed";
+    if (problem && problem.kind !== "sadPanda") return "failed";
 
     if ((await readIgneous()) === "mystery") return "sadPanda";
+    // 틀린 쿠키에도 빈 본문이 온다. mystery가 없으면 권한 문제라고 단정할 수 없다
+    if (problem) return "invalidCookie";
     return body.includes('class="itg') ? "ok" : "failed";
   } catch (error) {
-    console.error("[ehentai] 연결 확인 실패:", error);
+    log.error("[ehentai] 연결 확인 실패:", error);
     return "failed";
   }
 };
@@ -91,10 +92,12 @@ export const handleSetEhentaiCookie = async (raw: string) => {
     if (!parsed.ok) return { success: false, error: parsed.reason };
 
     store.set("ehentaiCookie", trimmed);
+    // 앞 계정으로 받은 igneous=mystery가 남으면 새 쿠키로도 계속 막힐 수 있다
+    await syncEhCookies(null);
     await syncEhCookies(parsed.cookies);
     return { success: true };
   } catch (error) {
-    console.error("[ehentai] 쿠키 저장 실패:", error);
+    log.error("[ehentai] 쿠키 저장 실패:", error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -151,7 +154,7 @@ export const handleSearchUnified = async (
     });
     return { success: true, data };
   } catch (error) {
-    console.error("[ehentai] 통합 검색 실패:", error);
+    log.error("[ehentai] 통합 검색 실패:", error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -162,7 +165,7 @@ export const handleGetEhentaiLimits = async (): Promise<
   try {
     return { success: true, data: await readEhLimits(getEhClient()) };
   } catch (error) {
-    console.error("[ehentai] 한도 조회 실패:", error);
+    log.error("[ehentai] 한도 조회 실패:", error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -196,7 +199,7 @@ export const handleGetEhentaiGallery = async ({
     rememberEhGallery(dto);
     return { success: true, data: dto };
   } catch (error) {
-    console.error(`[ehentai] 갤러리 ${gid} 정보 조회 실패:`, error);
+    log.error(`[ehentai] 갤러리 ${gid} 정보 조회 실패:`, error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -233,12 +236,13 @@ export function registerEhentaiHandlers() {
     success: true,
     data: { hasCookie: hasStoredCookie() },
   }));
-  ipc.handle("check-ehentai-connection", async () => ({
-    success: true,
-    data: await checkEhConnection({
+  ipc.handle("check-ehentai-connection", async () => {
+    const status = await checkEhConnection({
       client: getEhClient(),
       hasCookie: hasStoredCookie(),
       readIgneous,
-    }),
-  }));
+    });
+    log.info(`[ehentai] 연결 확인 결과: ${status}`);
+    return { success: true, data: status };
+  });
 }

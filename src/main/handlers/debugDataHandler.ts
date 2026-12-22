@@ -29,13 +29,9 @@ export function buildDebugFilename(): string {
   return `doujin-menu-debug-v${platform().app.version}-${formatDate(new Date())}.dmd`;
 }
 
-/** 앱 잠금 비밀번호 해시와 e-hentai 쿠키는 디버그 파일에 넣지 않는다 */
+/** 앱 잠금 비밀번호 해시는 디버그 파일에 넣지 않는다 */
 export function buildSettingsDump(config: Partial<Config>): string {
-  const {
-    appLockPassword: _omitPassword,
-    ehentaiCookie: _omitCookie,
-    ...rest
-  } = config;
+  const { appLockPassword: _omitPassword, ...rest } = config;
   return JSON.stringify(rest, null, 2);
 }
 

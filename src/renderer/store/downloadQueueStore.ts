@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import * as api from "@/api";
 import { ipcRenderer } from "@/api";
 import { defineStore } from "pinia";
@@ -50,7 +51,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
       queue.value = await api.getDownloadQueue();
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err);
-      console.error("큐 불러오기 실패:", err);
+      log.error("큐 불러오기 실패:", err);
     } finally {
       isLoading.value = false;
     }
@@ -70,7 +71,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
       return newItem;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error("큐 추가 실패:", err);
+      log.error("큐 추가 실패:", err);
       throw new Error(message, { cause: err });
     }
   };
@@ -102,7 +103,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
       queue.value = queue.value.filter((item) => item.id !== queueId);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error("큐 제거 실패:", err);
+      log.error("큐 제거 실패:", err);
       throw new Error(message, { cause: err });
     }
   };
@@ -117,7 +118,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error("다운로드 일시정지 실패:", err);
+      log.error("다운로드 일시정지 실패:", err);
       throw new Error(message, { cause: err });
     }
   };
@@ -132,7 +133,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error("다운로드 재개 실패:", err);
+      log.error("다운로드 재개 실패:", err);
       throw new Error(message, { cause: err });
     }
   };
@@ -150,7 +151,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error("다운로드 재시도 실패:", err);
+      log.error("다운로드 재시도 실패:", err);
       throw new Error(message, { cause: err });
     }
   };
@@ -162,7 +163,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
       queue.value = queue.value.filter((item) => item.status !== "completed");
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error("완료된 다운로드 제거 실패:", err);
+      log.error("완료된 다운로드 제거 실패:", err);
       throw new Error(message, { cause: err });
     }
   };
@@ -187,7 +188,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
     try {
       ehLimits.value = await api.getEhentaiLimits();
     } catch (err) {
-      console.error("ExHentai 한도 조회 실패:", err);
+      log.error("ExHentai 한도 조회 실패:", err);
     } finally {
       isEhLimitsLoading.value = false;
     }
@@ -197,7 +198,7 @@ export const useDownloadQueueStore = defineStore("downloadQueue", () => {
     try {
       ehWait.value = await api.getEhentaiWait();
     } catch (err) {
-      console.error("ExHentai 대기 상태 조회 실패:", err);
+      log.error("ExHentai 대기 상태 조회 실패:", err);
     }
   };
 

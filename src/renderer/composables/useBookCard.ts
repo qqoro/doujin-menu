@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import { invalidateBookLists } from "@/lib/bookQueries";
 import * as api from "@/api";
 import {
@@ -162,7 +163,7 @@ export function useBookCard(
         description: `${props.book.title}의 메타데이터가 갱신되었습니다.`,
       });
     } catch (error) {
-      console.error("메타데이터 재스캔 실패:", error);
+      log.error("메타데이터 재스캔 실패:", error);
       toast.error("재스캔 실패", {
         description: (error as Error).message,
       });

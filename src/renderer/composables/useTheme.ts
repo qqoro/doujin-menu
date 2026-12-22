@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import { ref } from "vue";
 import { ipcRenderer } from "../api";
 import type { ColorTheme } from "../types/themes";
@@ -37,7 +38,7 @@ export const useTheme = () => {
       currentTheme.value = savedTheme;
       loadThemeCSS(savedTheme);
     } catch (error) {
-      console.error("테마 초기화 실패:", error);
+      log.error("테마 초기화 실패:", error);
       // 기본 테마 적용
       loadThemeCSS("cosmic-night");
     }
@@ -55,7 +56,7 @@ export const useTheme = () => {
         value: theme,
       });
     } catch (error) {
-      console.error("테마 변경 실패:", error);
+      log.error("테마 변경 실패:", error);
     }
   };
 

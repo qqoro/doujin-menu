@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { log } from "@/lib/log";
 import * as api from "@/api";
 import { ipcRenderer } from "@/api";
 import HelpDialog from "@/components/common/HelpDialog.vue";
@@ -724,7 +725,7 @@ const refreshSubscriptionFeed = async () => {
   try {
     await api.refreshSubscriptions();
   } catch (err) {
-    console.error("구독 새로고침 실패:", err);
+    log.error("구독 새로고침 실패:", err);
   }
   subscriptionKey.value++;
 };
@@ -1096,7 +1097,7 @@ watch(activeTab, async (tab) => {
   try {
     await api.enterSubscriptionTab();
   } catch (err) {
-    console.error("구독 읽음 처리 실패:", err);
+    log.error("구독 읽음 처리 실패:", err);
   }
 });
 

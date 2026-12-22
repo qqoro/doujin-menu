@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import { toMediaUrl } from "@/lib/mediaUrl";
 import { getBook, ipcRenderer, setWindowTitle } from "@/api";
 import { watchDebounced } from "@vueuse/core";
@@ -781,7 +782,7 @@ export const useViewerStore = defineStore("viewer", () => {
     } catch (e) {
       if (isStale()) return;
       error.value = (e as Error).message || "Failed to load gallery.";
-      console.error(error.value);
+      log.error(error.value);
       showToastMessage(
         `작품을 불러오는 데 실패했습니다: ${error.value!}`,
         5000,
@@ -881,7 +882,7 @@ export const useViewerStore = defineStore("viewer", () => {
     } catch (e) {
       if (isStale()) return;
       error.value = (e as Error).message || "Failed to load book.";
-      console.error(error.value);
+      log.error(error.value);
       showToastMessage(`책을 불러오는 데 실패했습니다: ${error.value!}`, 5000);
     } finally {
       if (!isStale()) loading.value = false;

@@ -4,6 +4,7 @@
  * 다운로더 검색어 문법을 그대로 쓰되, 구독은 태그만 본다. 제목 단어는 무시한다.
  */
 import type { Tag } from "node-hitomi";
+import { log } from "../../platform/index.js";
 import { parseTags } from "../hitomi/tags.js";
 
 export interface ParsedSubscription {
@@ -111,7 +112,7 @@ export const parseSubscriptionQuery = (
       seen.add(key);
       negative.push(tag);
     } catch {
-      console.warn(`[Subscription] 차단 태그 파싱 실패, 건너뜁니다: ${raw}`);
+      log.warn(`[Subscription] 차단 태그 파싱 실패, 건너뜁니다: ${raw}`);
     }
   }
 

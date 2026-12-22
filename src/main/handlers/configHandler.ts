@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { ipc, platform } from "../platform/index.js";
+import { ipc, log, platform } from "../platform/index.js";
 
 import { existsSync } from "fs";
 import fs from "fs/promises";
@@ -222,10 +222,7 @@ export const handleSetConfig = async <T extends keyof Config>({
     store.set(key, value);
     return { success: true };
   } catch (error) {
-    console.error(
-      `[ConfigHandler] Failed to set config for key "${key}":`,
-      error,
-    );
+    log.error(`[ConfigHandler] Failed to set config for key "${key}":`, error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -239,7 +236,7 @@ export const handleSetLockPassword = async (password: string) => {
     store.set("appLockPassword", `${salt}:${hash}`);
     return { success: true };
   } catch (error) {
-    console.error(`[ConfigHandler] Failed to set lock password:`, error);
+    log.error(`[ConfigHandler] Failed to set lock password:`, error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -249,7 +246,7 @@ export const handleClearLockPassword = async () => {
     store.delete("appLockPassword");
     return { success: true };
   } catch (error) {
-    console.error(`[ConfigHandler] Failed to clear lock password:`, error);
+    log.error(`[ConfigHandler] Failed to clear lock password:`, error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -272,7 +269,7 @@ export const handleVerifyLockPassword = async (password: string) => {
       return { success: false, error: "Invalid password." };
     }
   } catch (error) {
-    console.error(`[ConfigHandler] Failed to verify lock password:`, error);
+    log.error(`[ConfigHandler] Failed to verify lock password:`, error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -287,7 +284,7 @@ export const handleRescanAllMetadata = async () => {
     broadcast("books-updated");
     return { success: true };
   } catch (error) {
-    console.error(`[ConfigHandler] Failed to rescan all metadata:`, error);
+    log.error(`[ConfigHandler] Failed to rescan all metadata:`, error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -378,7 +375,7 @@ async function deleteBooksInFolder(folderPath: string) {
         try {
           await fs.unlink(book.cover_path);
         } catch (e) {
-          console.error(
+          log.error(
             `[ConfigHandler] Failed to delete thumbnail file ${book.cover_path}:`,
             e,
           );
@@ -400,7 +397,7 @@ export const handleRemoveLibraryFolder = async (folderPath: string) => {
     broadcast("books-updated");
     return { success: true, folders: newFolders };
   } catch (error) {
-    console.error(
+    log.error(
       `[ConfigHandler] Failed to remove library folder ${folderPath} or associated books:`,
       error,
     );
@@ -426,7 +423,7 @@ export const backupDatabaseTo = async (backupDir: string) => {
 
     return { success: true };
   } catch (error) {
-    console.error("[ConfigHandler] Failed to backup data:", error);
+    log.error("[ConfigHandler] Failed to backup data:", error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -461,7 +458,7 @@ export const restoreDatabaseFrom = async (backupDir: string) => {
     platform().restart();
     return { success: true };
   } catch (error) {
-    console.error("[ConfigHandler] Failed to restore data:", error);
+    log.error("[ConfigHandler] Failed to restore data:", error);
     return { success: false, error: (error as Error).message };
   }
 };
@@ -494,7 +491,7 @@ export const handleResetAllData = async () => {
 
     return { success: true };
   } catch (error) {
-    console.error("[ConfigHandler] Failed to reset all data:", error);
+    log.error("[ConfigHandler] Failed to reset all data:", error);
     return { success: false, error: (error as Error).message };
   }
 };

@@ -304,6 +304,11 @@ const hashWithWorker = async (
       pendingRejects.delete(worker);
       worker.off("message", messageHandler);
       releaseWorker(worker);
+      if (msg.status !== "success") {
+        console.error(
+          `[Main] 표지 해시 생성 실패 (bookId: ${msg.bookId}): ${msg.error}`,
+        );
+      }
       resolve(msg.status === "success" ? (msg.hash ?? null) : null);
     };
 

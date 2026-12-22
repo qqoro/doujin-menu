@@ -28,10 +28,6 @@ if (parentPort) {
         const hash = await computeCoverHash(sourcePath);
         parentPort?.postMessage({ status: "success", bookId, hash });
       } catch (error) {
-        console.error(
-          `[Worker] Failed to hash cover for book ${bookId}:`,
-          error,
-        );
         parentPort?.postMessage({
           status: "error",
           bookId,
@@ -59,10 +55,6 @@ if (parentPort) {
         hash,
       });
     } catch (error) {
-      console.error(
-        `[Worker] Failed to generate thumbnail for book ${bookId}:`,
-        error,
-      );
       parentPort?.postMessage({
         status: "error",
         bookId,

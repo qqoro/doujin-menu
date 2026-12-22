@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { log } from "@/lib/log";
 import { toMediaUrl } from "@/lib/mediaUrl";
 import {
   clearBookHistory,
@@ -103,7 +104,7 @@ const handleDelete = async (historyId: number) => {
     queryClient.invalidateQueries({ queryKey: ["bookHistory-meta"] });
     queryClient.invalidateQueries({ queryKey: ["books"] });
   } catch (error) {
-    console.error("기록 삭제 실패:", error);
+    log.error("기록 삭제 실패:", error);
   }
 };
 
@@ -163,7 +164,7 @@ const confirmClearAll = async () => {
     queryClient.invalidateQueries({ queryKey: ["bookHistory-meta"] });
     queryClient.invalidateQueries({ queryKey: ["books"] });
   } catch (error) {
-    console.error("모든 기록 삭제 실패:", error);
+    log.error("모든 기록 삭제 실패:", error);
     toast.error("모든 기록을 삭제하는 중 오류가 발생했습니다.");
   } finally {
     isClearAllDialogOpen.value = false;

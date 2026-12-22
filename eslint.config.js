@@ -89,6 +89,14 @@ export default typescriptEslint.config(
     },
   },
   {
+    // 맨 console은 main.log에 남지 않아 제보받은 디버그 파일에서 오류가 보이지 않는다
+    files: ["src/**/*.{ts,vue}"],
+    ignores: ["src/main/db/migrations/**"],
+    rules: {
+      "no-console": "error",
+    },
+  },
+  {
     // 메인 프로세스 코드는 Electron 없이 서버로도 돌아야 한다
     files: ["src/main/**/*.ts"],
     ignores: [

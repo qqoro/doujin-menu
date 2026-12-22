@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import { webConnected } from "@/composables/useWebConnection";
 import { createClientId } from "@/lib/clientId";
 import { toCloneable } from "@/lib/ipcSafe";
@@ -264,7 +265,7 @@ export async function clearBookHistory() {
 export async function addBookHistory(bookId: number) {
   const result = await ipcRenderer.invoke("add-book-history", bookId);
   if (!result.success) {
-    console.error("Failed to add book history:", result.error);
+    log.error("Failed to add book history:", result.error);
   }
 }
 

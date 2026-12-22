@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { log } from "@/lib/log";
 import * as api from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -65,7 +66,7 @@ const openFolder = async () => {
     await api.openBookFolder(props.book.path);
     toast.success("폴더가 열렸습니다.");
   } catch (error) {
-    console.error(`Failed to open folder for book ${props.book.id}:`, error);
+    log.error(`Failed to open folder for book ${props.book.id}:`, error);
     toast.error("폴더 열기에 실패했습니다.");
   }
 };

@@ -54,12 +54,22 @@ describe("checkEhConnection", () => {
     ).toBe("invalidCookie");
   });
 
-  it("빈 본문(판다)이면 sadPanda", async () => {
+  it("빈 본문만 오면 invalidCookie", async () => {
     expect(
       await checkEhConnection({
         client: clientReturning(() => new Response("", { status: 200 })),
         hasCookie: true,
         readIgneous: async () => null,
+      }),
+    ).toBe("invalidCookie");
+  });
+
+  it("빈 본문이고 igneous가 mystery면 sadPanda", async () => {
+    expect(
+      await checkEhConnection({
+        client: clientReturning(() => new Response("", { status: 200 })),
+        hasCookie: true,
+        readIgneous: async () => "mystery",
       }),
     ).toBe("sadPanda");
   });

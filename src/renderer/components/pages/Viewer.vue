@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { log } from "@/lib/log";
 import { invalidateAfterBookDelete } from "@/lib/bookQueries";
 import {
   addBookHistory,
@@ -366,7 +367,7 @@ const handleDeleteBook = async () => {
       }
     }
   } catch (error) {
-    console.error("책 삭제 중 오류 발생:", error);
+    log.error("책 삭제 중 오류 발생:", error);
     toast.error("책 삭제 실패", {
       description: (error as Error).message,
     });
@@ -541,7 +542,7 @@ const parseRouteFilter = () => {
   try {
     return JSON.parse(filter);
   } catch (e) {
-    console.error("Failed to parse filter from route", e);
+    log.error("Failed to parse filter from route", e);
     return undefined;
   }
 };

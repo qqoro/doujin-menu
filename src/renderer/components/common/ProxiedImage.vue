@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { log } from "@/lib/log";
 import { loadTempThumbnail, peekTempThumbnail } from "@/lib/tempThumbnailCache";
 import { onUnmounted, ref, watch } from "vue";
 
@@ -109,11 +110,11 @@ const loadImage = async () => {
       loadedKey.value = keyFor(props.id, props.url);
       retryCount.value = 0; // 성공 시 재시도 카운트 초기화
     } else {
-      console.error("프록시 이미지 로드 실패:", props.url);
+      log.error("프록시 이미지 로드 실패:", props.url);
       handleLoadError();
     }
   } catch (error) {
-    console.error("download-temp-thumbnail 호출 오류:", error);
+    log.error("download-temp-thumbnail 호출 오류:", error);
     handleLoadError();
   } finally {
     isLoading.value = false;

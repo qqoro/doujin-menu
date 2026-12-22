@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { log } from "@/lib/log";
 import { IS_SERVER } from "@/lib/runtime";
 import { invalidateAfterBookDelete } from "@/lib/bookQueries";
 import {
@@ -123,7 +124,7 @@ onMounted(async () => {
       queryClient.invalidateQueries({ queryKey: ["duplicateGroups"] });
     }
   } catch (error) {
-    console.error("표지 해시 생성 실패:", error);
+    log.error("표지 해시 생성 실패:", error);
     toast.error("표지 해시 생성에 실패했습니다.");
   } finally {
     hashProgress.value = null;
@@ -276,7 +277,7 @@ const performDelete = async (permanent: boolean) => {
     void invalidateAfterBookDelete(queryClient);
   } catch (error) {
     // IPC 자체 오류
-    console.error("중복 책 삭제 실패:", error);
+    log.error("중복 책 삭제 실패:", error);
     toast.error("삭제 중 오류가 발생했습니다.");
   } finally {
     isDeleting.value = false;

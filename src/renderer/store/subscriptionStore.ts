@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import * as api from "@/api";
 import { ipcRenderer } from "@/api";
 import { defineStore } from "pinia";
@@ -30,7 +31,7 @@ export const useSubscriptionStore = defineStore("subscription", () => {
     try {
       applyStatus(await api.getSubscriptionStatus());
     } catch (err) {
-      console.error("구독 상태 불러오기 실패:", err);
+      log.error("구독 상태 불러오기 실패:", err);
     }
   };
 

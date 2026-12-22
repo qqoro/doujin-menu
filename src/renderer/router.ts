@@ -1,14 +1,11 @@
 import { createRouter, createWebHashHistory, RouteRecordRaw } from "vue-router";
-import electronLog from "electron-log";
 import Layout from "./components/layout/Layout.vue";
 import Downloader from "./components/pages/Downloader.vue";
 import Library from "./components/pages/Library.vue";
 import Settings from "./components/pages/Settings.vue";
 import Viewer from "./components/pages/Viewer.vue";
+import { log } from "./lib/log";
 import { IS_REMOTE, IS_SERVER } from "./lib/runtime";
-
-// 휴대폰 브라우저에는 electron-log를 받아 줄 메인 프로세스 연결이 없다
-const log = IS_REMOTE ? console : electronLog;
 
 log.log("[Router] 모듈 로드 시작");
 

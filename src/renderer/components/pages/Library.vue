@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { log } from "@/lib/log";
 import { IS_SERVER } from "@/lib/runtime";
 import { invalidateBookLists } from "@/lib/bookQueries";
 import HelpDialog from "@/components/common/HelpDialog.vue";
@@ -585,7 +586,7 @@ const openRandomBookFromCurrentView = async () => {
       },
     });
   } catch (error) {
-    console.error("Failed to get random book:", error);
+    log.error("Failed to get random book:", error);
     toast.error("랜덤 책을 불러오는 데 실패했습니다.");
   }
 };
@@ -602,7 +603,7 @@ const handleToggleFavorite = async (
     void invalidateBookLists(queryClient);
     toast.success(`즐겨찾기 ${newFavoriteStatus ? "추가" : "해제"}되었습니다.`);
   } catch (error) {
-    console.error(`Failed to toggle favorite for book ${bookId}:`, error);
+    log.error(`Failed to toggle favorite for book ${bookId}:`, error);
     toast.error(
       `즐겨찾기 ${!currentIsFavorite ? "추가" : "해제"}에 실패했습니다.`,
     );
@@ -614,7 +615,7 @@ const handleOpenFolder = async (bookPath: string) => {
     await openBookFolder(bookPath);
     toast.success("폴더가 열렸습니다.");
   } catch (error) {
-    console.error(`Failed to open folder for book ${bookPath}:`, error);
+    log.error(`Failed to open folder for book ${bookPath}:`, error);
     toast.error("폴더 열기에 실패했습니다.");
   }
 };

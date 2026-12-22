@@ -77,11 +77,11 @@ describe("buildSettingsDump", () => {
     expect(dump).toEqual({ theme: "dark" });
   });
 
-  it("e-hentai 쿠키도 뺀다", () => {
+  it("ExHentai 쿠키는 원인 확인에 필요해 그대로 담는다", () => {
     const dump = JSON.parse(
       buildSettingsDump({ theme: "dark", ehentaiCookie: "secret" }),
     );
-    expect(dump).toEqual({ theme: "dark" });
+    expect(dump).toEqual({ theme: "dark", ehentaiCookie: "secret" });
   });
 });
 

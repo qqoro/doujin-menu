@@ -4,7 +4,7 @@
  * 상태는 전부 프로세스 메모리다 — 신작도 피드도 DB에 쌓지 않는다.
  * 구독 검색을 다시 돌리면 나오는 정보라 저장할 이유가 없다.
  */
-import type { PushTarget } from "../../platform/index.js";
+import { log, type PushTarget } from "../../platform/index.js";
 import type { Tag } from "node-hitomi";
 import db from "../../db/index.js";
 import { store as configStore } from "../../handlers/configHandler.js";
@@ -165,6 +165,7 @@ const collectExIds = async (
       for (const dto of found) entry.ids.add(dto.id);
     } catch (caught) {
       error = caught instanceof Error ? caught.message : String(caught);
+      log.error(`[Subscription] ExHentai 확인 실패 (id=${row.id}):`, caught);
     }
   }
 
@@ -237,7 +238,7 @@ const doCycle = async (silent: boolean): Promise<void> => {
         .update({ last_checked_at: new Date().toISOString() });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      console.error(`[Subscription] 구독 확인 실패 (id=${fresh.id}):`, message);
+      log.error(`[Subscription] 구독 확인 실패 (id=${fresh.id}):`, message);
       // 직전 결과를 남겨둔다. 일시적 실패로 목록이 통째로 비지 않게
       nextStates.set(fresh.id, {
         ids: previous?.ids ?? [],

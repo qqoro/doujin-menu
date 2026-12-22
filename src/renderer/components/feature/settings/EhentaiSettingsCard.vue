@@ -46,7 +46,7 @@ const COOKIE_SNIPPET =
 const STATUS_TEXT: Record<EhConnectionStatus, string> = {
   ok: "정상 연결되었습니다.",
   sadPanda: "로그인은 됐지만 ExHentai 접근 권한이 없습니다(판다 화면).",
-  invalidCookie: "쿠키가 올바르지 않거나 만료되었습니다.",
+  invalidCookie: "쿠키가 틀렸거나 ExHentai 접근 권한이 없습니다.",
   noCookie: "저장된 쿠키가 없습니다.",
   failed: "연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
 };

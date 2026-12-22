@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import * as api from "@/api";
 import { ipcRenderer } from "@/api";
 import { usePermanentDelete } from "@/composables/usePermanentDelete";
@@ -58,7 +59,7 @@ export function useGalleryDelete(onDeleted?: (galleryId: number) => void) {
       void invalidateAfterBookDelete(queryClient);
       onDeleted?.(gallery.id);
     } catch (error) {
-      console.error("책 삭제 실패:", error);
+      log.error("책 삭제 실패:", error);
       toast.error("책 삭제 실패", {
         description:
           (error as Error).message || "책을 삭제하는 중 오류가 발생했습니다.",
