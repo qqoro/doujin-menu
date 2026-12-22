@@ -5,7 +5,7 @@ import { whereUnderPath } from "../../utils/libraryPath.js";
 import { fileMtimeOrNull, sidecarPathFor } from "../bookInfo/infoFile.js";
 import { pairRelocatedBooks, type RelinkPair } from "../bookRelink/pairing.js";
 import { BOOK_RELATION_TABLES } from "./bookWriter.js";
-import { isPathAccessible, markBooksOfflineUnderPath } from "./offline.js";
+import { isLibraryRootReady, markBooksOfflineUnderPath } from "./offline.js";
 import { scanFile } from "./singleBook.js";
 
 /**
@@ -22,7 +22,7 @@ export async function relinkMovedBooks(
 ): Promise<RelinkPair[]> {
   if (addedIds.length === 0) return [];
   // 루트가 도중에 끊기면 모든 책이 사라진 것으로 보이므로 짝짓지 않는다
-  if (!(await isPathAccessible(directoryPath))) return [];
+  if (!(await isLibraryRootReady(directoryPath))) return [];
 
   const rows = await db("Book")
     .select("id", "path", "page_count", "file_mtime", "file_size", "hitomi_id")
@@ -80,10 +80,10 @@ export async function cleanupMissingBooks(
   directoryPath: string,
   foundPaths: Set<string>,
 ): Promise<{ deleted: number; offline: boolean }> {
-  if (!(await isPathAccessible(directoryPath))) {
+  if (!(await isLibraryRootReady(directoryPath))) {
     await markBooksOfflineUnderPath(directoryPath);
     console.warn(
-      `[Main] 삭제 단계 직전 폴더 접근 불가 감지: ${directoryPath} — 삭제를 건너뛰고 오프라인으로 표시`,
+      `[Main] 삭제 직전 폴더에 접근할 수 없거나 비어 있음: ${directoryPath} — 삭제를 건너뛰고 오프라인으로 표시`,
     );
     return { deleted: 0, offline: true };
   }

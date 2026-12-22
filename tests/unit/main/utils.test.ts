@@ -332,4 +332,63 @@ describe("buildGalleryDownloadPath", () => {
       buildGalleryDownloadPath("C:\\dl", gallery, "%groups%\\%artist%"),
     ).toBe(path.join("C:\\dl", "123"));
   });
+
+  describe("리눅스", () => {
+    const build = (title: string, pattern = "%title%", groups = ["그룹"]) =>
+      buildGalleryDownloadPath(
+        "/library",
+        createGallery({ title: { display: title }, groups }),
+        pattern,
+        {},
+        "linux",
+      )
+        .split(/[\\/]/)
+        .slice(2);
+    const bytes = (value: string) => Buffer.byteLength(value);
+
+    it("이름이 바이트 제한 안이면 그대로 둔다", () => {
+      expect(build("가".repeat(80))).toEqual(["가".repeat(80)]);
+    });
+
+    it.each(["가", "漫", "😀", "é", "A"])(
+      "%s로 된 긴 제목은 글자가 깨지지 않게 잘라 압축·옆 파일 이름까지 255바이트에 맞춘다",
+      (char) => {
+        const [name] = build(char.repeat(200) + char.repeat(100));
+
+        expect(bytes(`${name}.cbz.info.txt`)).toBeLessThanOrEqual(255);
+        expect(name).toMatch(/\.\.\. \(123\)$/);
+        expect(name).not.toContain("\uFFFD");
+        expect(name.isWellFormed()).toBe(true);
+      },
+    );
+
+    it("상위 폴더 이름도 각각 맞춘다", () => {
+      const [parent, name] = build("제목", "%groups%/%title%", [
+        "가".repeat(100),
+      ]);
+
+      expect(parent).toBe("가".repeat(80));
+      expect(name).toBe("제목");
+    });
+
+    it("경로 전체 길이는 제한하지 않는다", () => {
+      expect(
+        build("A".repeat(200), "%groups%/%title%", ["B".repeat(200)]),
+      ).toEqual(["B".repeat(200), "A".repeat(200)]);
+    });
+  });
+
+  it("윈도우에서는 한글도 글자 수로 센다", () => {
+    const title = "가".repeat(100);
+
+    expect(
+      buildGalleryDownloadPath(
+        "C:\\dl",
+        createGallery({ title: { display: title } }),
+        "%title%",
+        {},
+        "win32",
+      ),
+    ).toBe(path.join("C:\\dl", title));
+  });
 });

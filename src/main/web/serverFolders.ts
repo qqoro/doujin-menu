@@ -4,6 +4,7 @@ import path from "path";
 import type { ServerFolderListing } from "../../types/ipc.js";
 import { ipc } from "../platform/index.js";
 import { naturalSort } from "../utils/index.js";
+import { isSystemFolder } from "../utils/systemFolders.js";
 
 /** docker-compose.example.yml이 만화 폴더를 붙이는 자리 */
 const DOCKER_LIBRARY = "/library";
@@ -47,7 +48,7 @@ export async function listServerFolders(
     const entries = await fs.readdir(current, { withFileTypes: true });
     const names = await Promise.all(
       entries
-        .filter((entry) => !entry.name.startsWith("."))
+        .filter(({ name }) => !name.startsWith(".") && !isSystemFolder(name))
         .map(async (entry) => {
           if (entry.isDirectory()) return entry.name;
           // NAS는 공유 폴더를 심볼릭 링크로 걸어 두는 일이 많다

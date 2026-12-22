@@ -3,7 +3,7 @@ import { log as console } from "../../platform/index.js";
 import { countBookEntries, scanBookEntries } from "./entryWalk.js";
 import { cleanupMissingBooks, relinkMovedBooks } from "./missingBooks.js";
 import {
-  isPathAccessible,
+  isLibraryRootReady,
   markBooksOfflineUnderPath,
   restoreBooksOnlineUnderPath,
 } from "./offline.js";
@@ -27,7 +27,7 @@ export async function scanDirectory(
   updated: number;
   deleted: number;
   foundPaths: Set<string>;
-  offline?: boolean; // 루트 접근 불가로 오프라인 처리됨
+  offline?: boolean; // 루트에 접근할 수 없거나 비어 있어 오프라인 처리됨
   offlineCount?: number; // 오프라인 처리된 책 수
 }> {
   const { force = false } = options;
@@ -41,11 +41,11 @@ export async function scanDirectory(
   const progress = createScanProgress(directoryPath);
 
   try {
-    // 외장하드 분리 등으로 루트에 접근할 수 없으면 삭제 대신 오프라인으로 표시한다 (데이터 보존)
-    if (!(await isPathAccessible(directoryPath))) {
+    // 외장하드 분리 등으로 루트가 없거나 텅 비었으면 삭제 대신 오프라인으로 표시한다 (데이터 보존)
+    if (!(await isLibraryRootReady(directoryPath))) {
       const offlineCount = await markBooksOfflineUnderPath(directoryPath);
       console.warn(
-        `[Main] 라이브러리 폴더 접근 불가: ${directoryPath} — ${offlineCount}권을 오프라인으로 표시`,
+        `[Main] 라이브러리 폴더에 접근할 수 없거나 비어 있음: ${directoryPath} — ${offlineCount}권을 오프라인으로 표시`,
       );
       progress.complete();
       return {

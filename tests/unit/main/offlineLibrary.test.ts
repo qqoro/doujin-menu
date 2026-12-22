@@ -195,6 +195,37 @@ describe("오프라인 라이브러리 보존", () => {
       expect(books[0].path).toBe(bookDir);
     });
 
+    it.each([[], ["@eaDir", "#recycle"]])(
+      "책이 있던 폴더가 비면(%j) 지우지 않고 오프라인으로 두었다가 다시 연결되면 복구한다",
+      async (...systemFolders) => {
+        const bookDir = path.join(tmpDir, "book1");
+        const { id } = await seedBook(db, { path: bookDir, is_favorite: true });
+        for (const name of systemFolders.flat()) {
+          await fs.mkdir(path.join(tmpDir, name));
+        }
+
+        const emptied = await scanDirectory(tmpDir);
+
+        expect(emptied).toMatchObject({
+          offline: true,
+          offlineCount: 1,
+          deleted: 0,
+        });
+
+        await fs.mkdir(bookDir);
+        await fs.writeFile(path.join(bookDir, "001.jpg"), "fake-image");
+        await scanDirectory(tmpDir);
+
+        expect(await db("Book").select("*")).toMatchObject([
+          { id, is_offline: 0, is_favorite: 1 },
+        ]);
+      },
+    );
+
+    it("처음부터 책이 없던 빈 폴더는 정상으로 스캔한다", async () => {
+      expect((await scanDirectory(tmpDir)).offline).toBeFalsy();
+    });
+
     it("스캔을 마치면 폴더의 마지막 스캔 시각을 UTC ISO 문자열로 남긴다", async () => {
       const before = Date.now();
 
@@ -249,13 +280,14 @@ describe("오프라인 라이브러리 보존", () => {
   });
 
   describe("cleanupMissingBooks — 삭제 직전 재확인", () => {
-    it("루트가 접근 가능하면 미발견 책을 삭제", async () => {
+    it("루트에 다른 것이 남아 있으면 미발견 책을 삭제", async () => {
       const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-test-"));
       try {
         await seedBook(db, { path: path.join(tmpDir, "남는책") });
         await seedBook(db, { path: path.join(tmpDir, "지워진책") });
 
         const found = new Set([path.join(tmpDir, "남는책")]);
+        await fs.writeFile(path.join(tmpDir, "메모.txt"), "x");
         const result = await cleanupMissingBooks(tmpDir, found);
 
         expect(result.offline).toBe(false);

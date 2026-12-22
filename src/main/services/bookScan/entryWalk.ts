@@ -3,7 +3,8 @@ import fs from "fs/promises";
 import type { Knex } from "knex";
 import path from "path";
 import db from "../../db/index.js";
-import { toNativePath } from "../../utils/libraryPath.js";
+import { isPathTooLong, toNativePath } from "../../utils/libraryPath.js";
+import { IGNORED_GLOBS } from "../../utils/systemFolders.js";
 import { log as console } from "../../platform/index.js";
 import { fileMtimeOrNull, sidecarPathFor } from "../bookInfo/infoFile.js";
 import { readBookFromDisk } from "./bookReader.js";
@@ -17,8 +18,6 @@ import {
 } from "./scanCache.js";
 import type { ScanProgress } from "./scanProgress.js";
 
-// Windows MAX_PATH 제한
-const MAX_PATH_LENGTH = 260;
 const MAX_SCAN_DEPTH = 100;
 // 한 번에 저장하는 책 수. 메모리에 쌓아 두는 양의 상한이기도 하다
 const CHUNK_SIZE = 100;
@@ -28,6 +27,7 @@ const walk = (directoryPath: string) =>
     cwd: directoryPath,
     absolute: true,
     deep: MAX_SCAN_DEPTH,
+    ignore: IGNORED_GLOBS,
     onlyFiles: false,
     objectMode: true,
   });
@@ -145,10 +145,8 @@ export async function scanBookEntries(
   for await (const entry of walk(directoryPath)) {
     const { itemPath, isDirectory, isFile, isZip } = bookEntryAt(entry);
 
-    if (itemPath.length >= MAX_PATH_LENGTH) {
-      console.warn(
-        `[Main] 긴 경로로 인해 파일 건너뛰기 (>${MAX_PATH_LENGTH}자): ${itemPath}`,
-      );
+    if (isPathTooLong(itemPath)) {
+      console.warn(`[Main] 윈도우 경로 길이 제한을 넘어 건너뛰기: ${itemPath}`);
       continue;
     }
 

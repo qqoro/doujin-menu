@@ -51,6 +51,24 @@ export function naturalSort(a: string, b: string): number {
  */
 export const MAX_SAFE_PATH_LENGTH = 245; // 260 - 15 (파일명 + 여유)
 
+/**
+ * 리눅스·맥은 경로 전체가 아니라 이름 하나의 길이를 255바이트로 제한한다. 한글은 한 글자가 3바이트다.
+ * 이름 뒤에 붙는 `.cbz.info.txt`(13바이트)가 들어갈 자리를 남긴다.
+ */
+export const MAX_SAFE_NAME_BYTES = 240;
+
+/** 글자 중간이 잘리지 않게 바이트 수에 맞춰 앞부분만 남긴다 */
+function truncateToBytes(value: string, maxBytes: number): string {
+  let result = "";
+  let bytes = 0;
+  for (const char of value) {
+    bytes += Buffer.byteLength(char);
+    if (bytes > maxBytes) break;
+    result += char;
+  }
+  return result.trim();
+}
+
 export interface FolderNameOptions {
   /** 작가명·그룹명의 각 단어 첫 글자를 대문자로 변환 */
   capitalizeNames?: boolean;
@@ -165,6 +183,7 @@ export function formatDownloadFolderName(
  * @param gallery - 폴더명에 쓸 작품 정보
  * @param pattern - 폴더명 패턴
  * @param options - 폴더명 생성 옵션
+ * @param os - 길이 제한을 따를 OS. 리눅스 규칙을 윈도우에서도 테스트하기 위한 것이다
  * @returns 최종 절대 경로
  */
 export function buildGalleryDownloadPath(
@@ -172,10 +191,27 @@ export function buildGalleryDownloadPath(
   gallery: DownloadNameSource,
   pattern: string,
   options: FolderNameOptions = {},
+  os: NodeJS.Platform = process.platform,
 ): string {
   const segments = formatDownloadFolderName(gallery, pattern, options).split(
     path.sep,
   );
+  const idSuffix = `... (${gallery.id})`;
+
+  if (os !== "win32") {
+    const fitted = segments.map((segment, index) => {
+      if (Buffer.byteLength(segment) <= MAX_SAFE_NAME_BYTES) return segment;
+      const suffix = index === segments.length - 1 ? idSuffix : "";
+      return (
+        truncateToBytes(
+          segment,
+          MAX_SAFE_NAME_BYTES - Buffer.byteLength(suffix),
+        ) + suffix
+      );
+    });
+    return path.join(downloadPath, ...fitted);
+  }
+
   const fullPath = path.join(downloadPath, ...segments);
 
   // 전체 경로가 예산 내면 그대로 사용합니다.
@@ -191,7 +227,6 @@ export function buildGalleryDownloadPath(
   // 마지막 세그먼트 앞까지의 길이 (다운로드 경로 + 부모 경로 + 구분자들)
   const prefixLength =
     downloadPath.length + (parentPath ? parentPath.length + 1 : 0) + 1;
-  const idSuffix = `... (${gallery.id})`;
   const available = MAX_SAFE_PATH_LENGTH - prefixLength - idSuffix.length;
 
   // 부모 경로만으로 예산을 넘기면 중첩을 포기하고 갤러리 ID로 폴백합니다.

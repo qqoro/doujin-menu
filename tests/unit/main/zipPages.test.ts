@@ -4,6 +4,7 @@ import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import { afterAll, describe, expect, it } from "vitest";
+import { extractInfoTxtAndImageCountFromZip } from "../../../src/main/services/bookScan/zipBook.js";
 import {
   getZipPageNames,
   readZipPage,
@@ -61,6 +62,23 @@ describe("getZipPageNames", () => {
     ]);
 
     expect(await getZipPageNames(zipPath)).toStrictEqual(["001.png"]);
+  });
+
+  it("맥이 넣은 부속 파일은 페이지로 세지 않고, 스캔이 센 쪽수와도 같다", async () => {
+    const zipPath = await makeZip("mac.cbz", [
+      { fileName: "책/001.jpg", content: "a" },
+      { fileName: "__MACOSX/책/._001.jpg", content: "x" },
+      { fileName: "책/._002.jpg", content: "x" },
+      { fileName: "책/002.jpg", content: "b" },
+    ]);
+
+    expect(await getZipPageNames(zipPath)).toStrictEqual([
+      "책/001.jpg",
+      "책/002.jpg",
+    ]);
+    expect((await extractInfoTxtAndImageCountFromZip(zipPath)).imageCount).toBe(
+      2,
+    );
   });
 });
 

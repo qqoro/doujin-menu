@@ -13,7 +13,20 @@ export const IMAGE_EXTENSIONS = [
 
 const EXTENSION_SET = new Set<string>(IMAGE_EXTENSIONS);
 
+/**
+ * 맥이 압축하거나 복사할 때 원본 옆에 만드는 부속 파일(`__MACOSX/책/._001.jpg`).
+ * 확장자는 이미지지만 그림이 아니다.
+ */
+function isMacMetadata(fileName: string): boolean {
+  const segments = fileName.split(/[\\/]/);
+  return (
+    segments[segments.length - 1].startsWith("._") ||
+    segments.includes("__MACOSX")
+  );
+}
+
 export function isImageFile(fileName: string): boolean {
+  if (isMacMetadata(fileName)) return false;
   return EXTENSION_SET.has(path.extname(fileName).toLowerCase());
 }
 

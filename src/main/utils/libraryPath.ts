@@ -13,6 +13,16 @@ export function toNativePath(
   return isWindows(os) ? raw.replaceAll("/", "\\") : raw;
 }
 
+const WINDOWS_MAX_PATH = 260;
+
+/** 전체 경로 길이 제한(MAX_PATH)은 윈도우에만 있다 */
+export function isPathTooLong(
+  target: string,
+  os: NodeJS.Platform = process.platform,
+): boolean {
+  return isWindows(os) && target.length >= WINDOWS_MAX_PATH;
+}
+
 /** 비교용으로 다듬는다. 윈도우는 구분자와 대소문자를 구분하지 않는다 */
 const normalize = (value: string, os: NodeJS.Platform) =>
   isWindows(os)

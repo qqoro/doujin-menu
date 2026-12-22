@@ -6,6 +6,7 @@ import {
   truncateAll,
 } from "../../../src/main/db/test-utils";
 import {
+  isPathTooLong,
   isPathUnder,
   toNativePath,
   whereUnderPath,
@@ -55,6 +56,16 @@ describe("같은 입력에 대한 윈도우 규칙", () => {
   it("윈도우에서는 대소문자와 구분자를 가리지 않는다", () => {
     expect(isPathUnder("d:/comics/a", "D:\\Comics", "win32")).toBe(true);
     expect(isPathUnder("D:\\Comics2\\a", "D:\\Comics", "win32")).toBe(false);
+  });
+});
+
+describe("isPathTooLong", () => {
+  it("260자 제한은 윈도우에만 적용한다", () => {
+    const long = "가".repeat(260);
+
+    expect(isPathTooLong(long, "win32")).toBe(true);
+    expect(isPathTooLong(long.slice(1), "win32")).toBe(false);
+    expect(isPathTooLong(long, "linux")).toBe(false);
   });
 });
 

@@ -22,8 +22,9 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("서버 폴더 목록", () => {
-  it("폴더만 자연 정렬로 주고 파일과 숨김 폴더는 뺀다", async () => {
-    for (const name of ["10권", "2권", ".hidden"]) mkdirSync(join(root, name));
+  it("폴더만 자연 정렬로 주고 파일, 숨김 폴더, @eaDir은 뺀다", async () => {
+    for (const name of ["10권", "2권", ".hidden", "@eaDir"])
+      mkdirSync(join(root, name));
     writeFileSync(join(root, "책.cbz"), "x");
 
     expect(await listServerFolders(`  ${root}  `)).toEqual({

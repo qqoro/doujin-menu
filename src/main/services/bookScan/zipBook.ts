@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import yauzl from "yauzl";
 import { log as console } from "../../platform/index.js";
+import { isImageFile } from "../../utils/imageFiles.js";
 import { readZipPage } from "../../utils/zipPages.js";
 
 // 엔트리 순서상 첫 이미지를 쓰면 압축 순서에 따라 표지가 1페이지와 어긋난다.
@@ -59,7 +60,7 @@ export async function extractInfoTxtAndImageCountFromZip(
 
       zipfile.on("entry", (entry) => {
         // 이미지 개수 카운트 (처음부터 끝까지 모든 엔트리 누적)
-        if (entry.fileName.match(/\.(jpg|jpeg|png|webp|gif|bmp)$/i)) {
+        if (!entry.fileName.endsWith("/") && isImageFile(entry.fileName)) {
           imageCount++;
         }
 

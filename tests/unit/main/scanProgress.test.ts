@@ -139,6 +139,24 @@ describe("스캔 진행률 알림", () => {
     `);
   });
 
+  it("시놀로지의 @eaDir과 #recycle은 책으로 잡지 않고, 전에 잡힌 것은 지운다", async () => {
+    const lib = await libraryWith([
+      "가",
+      "@eaDir/책.cbz",
+      "가/@eaDir/001.jpg",
+      "#recycle/지운 책",
+    ]);
+    await db("Book").insert({
+      title: "책.cbz",
+      path: path.join(lib, "@eaDir", "책.cbz"),
+      page_count: 1,
+    });
+
+    await scanDirectory(lib);
+
+    expect(await db("Book").pluck("path")).toEqual([path.join(lib, "가")]);
+  });
+
   it("바뀐 책이 없으면 썸네일과 시리즈 단계 없이 끝난다", async () => {
     const lib = await libraryWith(["가", "나"]);
     await scanDirectory(lib);

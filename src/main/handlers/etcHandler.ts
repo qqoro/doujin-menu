@@ -5,6 +5,7 @@ import { hitomi } from "../services/hitomi/client.js";
 import { buildInfoContent } from "../services/hitomi/gallery.js";
 import { sendTo } from "../utils/broadcast.js";
 import { zipHasEntry } from "../utils/zipPages.js";
+import { IGNORED_GLOBS } from "../utils/systemFolders.js";
 import {
   fileMtimeOrNull,
   innerInfoPathFor,
@@ -110,6 +111,7 @@ export async function handleGenerateMissingInfoFiles(
         onlyFiles: false,
         objectMode: true,
         deep: 100,
+        ignore: IGNORED_GLOBS,
       });
       for (const entry of entries) {
         if (entry.dirent.isDirectory()) {
