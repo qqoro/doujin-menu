@@ -129,17 +129,41 @@ export default typescriptEslint.config(
       "no-restricted-imports": [
         "error",
         {
-          // seriesDetectionWorker의 electron-log는 서버 진입점 작업에서 없앤다
-          paths: [
-            ...electronImports().filter(
-              (entry) => entry.name !== "electron-log",
-            ),
-            ...processImports(),
-          ],
+          paths: [...electronImports(), ...processImports()],
           patterns: [
             {
               group: ["**/platform/index.js", "**/platform/index"],
               message: "워커 스레드에는 플랫폼이 설치되지 않습니다.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // 서버는 화면이 없는 곳에서 뜬다. 이 모듈들을 끌어오면 PC 앱은 멀쩡하고 서버만 죽는다
+    files: [
+      "src/main/server.ts",
+      "src/main/web/serverController.ts",
+      "src/main/platform/node/**/*.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [...electronImports(), ...processImports()],
+          patterns: [
+            {
+              group: [
+                "**/desktop/**",
+                "**/updater.js",
+                "**/windowHandler.js",
+                "**/platform/electron/**",
+                "**/web/tailscale.js",
+                "**/web/mobileWebController.js",
+              ],
+              message:
+                "서버 진입점은 Electron에 기대는 모듈을 import하지 않습니다.",
             },
           ],
         },

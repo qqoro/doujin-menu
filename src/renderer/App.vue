@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import ConnectionBanner from "@/components/common/ConnectionBanner.vue";
 import { Toaster } from "@/components/ui/sonner";
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
+import { notifyServerUpdate } from "@/lib/serverUpdate";
 import { useKeybindings } from "@/composables/useKeybindings";
 import { useTheme } from "@/composables/useTheme";
 import type { KeybindingOverride } from "@/lib/keybindings/types";
@@ -119,6 +120,8 @@ onMounted(async () => {
   // main은 이 신호를 받은 이후에만 자동 스캔 결과를 보내므로 결과 이벤트를 유실하지 않는다.
   // 구독 폴링도 이 신호를 기준으로 시작한다 (리스너 등록 전에 보내면 토스트가 사라진다).
   ipcRenderer.send("renderer-ready");
+
+  if (IS_SERVER) void notifyServerUpdate();
 });
 </script>
 

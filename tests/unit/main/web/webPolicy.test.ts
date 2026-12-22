@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  desktopWebPolicy,
+  isBlockedConfigWrite,
   isBlockedWebConfigWrite,
+  serverWebPolicy,
   PC_ONLY_INVOKE_CHANNELS,
   sanitizeWebResponse,
 } from "../../../../src/main/web/webPolicy.js";
@@ -119,5 +122,47 @@ describe("sanitizeWebResponse", () => {
   it("다른 채널 응답은 그대로 둔다", () => {
     const value = { a: 1 };
     expect(sanitizeWebResponse("get-books", [], value)).toBe(value);
+  });
+});
+
+describe("실행 형태별 정책", () => {
+  it("PC 앱 정책은 PC 전용 채널을 그대로 막고 모바일 설정만 잠근다", () => {
+    expect(desktopWebPolicy.blockedChannels).toBe(PC_ONLY_INVOKE_CHANNELS);
+    expect(desktopWebPolicy.isBlockedConfigKey("mobileWebPort")).toBe(true);
+    expect(desktopWebPolicy.isBlockedConfigKey("externalImageViewerPath")).toBe(
+      false,
+    );
+  });
+
+  it("서버 정책은 채널을 막지 않고, 프로그램 경로와 모바일 설정을 잠근다", () => {
+    expect(serverWebPolicy.blockedChannels.size).toBe(0);
+    for (const key of [
+      "mobileWebPort",
+      "mobileWebEnabled",
+      "externalImageViewerPath",
+      "externalArchiveViewerPath",
+    ]) {
+      expect(serverWebPolicy.isBlockedConfigKey(key)).toBe(true);
+    }
+    for (const key of ["downloadPath", "ehentaiCookie", "libraryFolders"]) {
+      expect(serverWebPolicy.isBlockedConfigKey(key)).toBe(false);
+    }
+  });
+
+  it("isBlockedConfigWrite는 set-config에만 적용된다", () => {
+    const args = [{ key: "externalImageViewerPath", value: "x" }];
+    expect(isBlockedConfigWrite(serverWebPolicy, "set-config", args)).toBe(
+      true,
+    );
+    expect(isBlockedConfigWrite(desktopWebPolicy, "set-config", args)).toBe(
+      false,
+    );
+    expect(isBlockedConfigWrite(serverWebPolicy, "get-config", args)).toBe(
+      false,
+    );
+    expect(isBlockedConfigWrite(serverWebPolicy, "set-config", [])).toBe(false);
+    expect(isBlockedConfigWrite(serverWebPolicy, "set-config", [null])).toBe(
+      false,
+    );
   });
 });

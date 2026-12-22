@@ -57,12 +57,14 @@ import {
   resetIpcRegistryForTest,
 } from "../../../../src/main/web/ipcRegistry.js";
 import { publishWeb } from "../../../../src/main/web/eventHub.js";
+import { serveBookPage } from "../../../../src/main/utils/bookPage.js";
 import {
   startWebServer,
   type WebAuth,
   type WebServerHandle,
   type WebServerOptions,
 } from "../../../../src/main/web/server.js";
+import { serverWebPolicy } from "../../../../src/main/web/webPolicy.js";
 
 const PC_ONLY = "PC에서만 사용할 수 있는 기능입니다.";
 const COOKIE = "dm_device=good";
@@ -318,6 +320,24 @@ describe("startWebServer", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(
       new Uint8Array([9]),
     );
+  });
+
+  it("책 페이지는 브라우저가 1시간 동안 다시 쓰게 한다", async () => {
+    const res = await fetch(`${base}/media/page/3/1`, {
+      headers: { cookie: COOKIE },
+    });
+    expect(res.headers.get("cache-control")).toBe("private, max-age=3600");
+  });
+
+  it("책 페이지를 못 읽은 응답은 캐시하지 않는다", async () => {
+    vi.mocked(serveBookPage).mockResolvedValueOnce(
+      new Response("Page not found", { status: 404 }),
+    );
+    const res = await fetch(`${base}/media/page/3/99`, {
+      headers: { cookie: COOKIE },
+    });
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBeNull();
   });
 
   it("받지 않은 갤러리의 페이지는 원격 페이지 서비스로 넘긴다", async () => {
@@ -604,5 +624,222 @@ describe("startWebServer", () => {
       await proxy.close();
       await new Promise((r) => upstream.close(r));
     }
+  });
+
+  describe("서버 모드(비밀번호, 서버 정책)", () => {
+    const raw = (
+      port: number,
+      opts: {
+        method?: string;
+        path: string;
+        host?: string;
+        headers?: Record<string, string>;
+        body?: string;
+      },
+    ) =>
+      new Promise<{
+        status: number;
+        headers: http.IncomingHttpHeaders;
+        body: string;
+      }>((resolve, reject) => {
+        const req = http.request(
+          {
+            host: "127.0.0.1",
+            port,
+            method: opts.method ?? "GET",
+            path: opts.path,
+            headers: {
+              host: opts.host ?? `127.0.0.1:${port}`,
+              ...opts.headers,
+            },
+          },
+          (res) => {
+            let body = "";
+            res.setEncoding("utf8");
+            res.on("data", (chunk: string) => (body += chunk));
+            res.on("end", () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                headers: res.headers,
+                body,
+              }),
+            );
+          },
+        );
+        req.on("error", reject);
+        req.end(opts.body);
+      });
+
+    const serverAuth: WebAuth = {
+      mode: "password",
+      verify: (token) => (token === "good" ? "dev1" : null),
+      pair: (secret) =>
+        secret === "hunter2-hunter2"
+          ? { ok: true, token: "good" }
+          : {
+              ok: false,
+              reason: secret === "slow" ? "rate-limited" : "invalid",
+            },
+      describeFailure: (reason) =>
+        reason === "invalid" ? "비밀번호가 맞지 않습니다." : "잠시 뒤에",
+    };
+
+    const withServer = async (
+      run: (port: number) => Promise<void>,
+      extra: Partial<WebServerOptions> = {},
+    ) => {
+      const handle = await startWebServer(
+        options({
+          auth: serverAuth,
+          policy: serverWebPolicy,
+          checkHost: false,
+          trustForwardedProto: true,
+          ...extra,
+        }),
+      );
+      try {
+        await run(handle.port);
+      } finally {
+        await handle.close();
+      }
+    };
+
+    const pairBody = (secret: unknown) => ({
+      method: "POST",
+      path: "/api/pair",
+      headers: { "content-type": "application/json", "x-client-id": "c0" },
+      body: JSON.stringify({ code: secret }),
+    });
+
+    const invokeOn = (port: number, channel: string, args: unknown[]) =>
+      raw(port, {
+        method: "POST",
+        path: `/api/invoke/${channel}`,
+        headers: {
+          "content-type": "application/json",
+          "x-client-id": "c0",
+          cookie: COOKIE,
+        },
+        body: JSON.stringify(args),
+      });
+
+    it("GET /api/mode는 로그인 없이 접속 방식을 알려 준다", async () => {
+      await withServer(async (port) => {
+        const res = await raw(port, { path: "/api/mode" });
+        expect(res.status).toBe(200);
+        expect(JSON.parse(res.body)).toEqual({ auth: "password" });
+      });
+    });
+
+    it("auth에 mode가 없으면 연결 코드로 알려 준다", async () => {
+      const res = await request({ path: "/api/mode" });
+      expect(JSON.parse(res.body)).toEqual({ auth: "code" });
+    });
+
+    it("checkHost가 false면 어떤 Host로 와도 셸을 준다", async () => {
+      await withServer(async (port) => {
+        expect(
+          (await raw(port, { path: "/", host: "menu.example.org" })).status,
+        ).toBe(200);
+        expect((await raw(port, { path: "/", host: "8.8.8.8" })).status).toBe(
+          200,
+        );
+      });
+    });
+
+    it("checkHost가 false여도 쿠키 없이는 데이터를 주지 않는다", async () => {
+      await withServer(async (port) => {
+        const api = await raw(port, {
+          method: "POST",
+          path: "/api/invoke/set-config",
+          host: "menu.example.org",
+          headers: { "content-type": "application/json", "x-client-id": "c0" },
+          body: "[]",
+        });
+        expect(api.status).toBe(401);
+        expect(
+          (
+            await raw(port, {
+              path: "/media/page/1/0",
+              host: "menu.example.org",
+            })
+          ).status,
+        ).toBe(401);
+      });
+    });
+
+    it("비밀번호가 틀리면 400과 그 문구, 제한에 걸리면 429를 준다", async () => {
+      await withServer(async (port) => {
+        const wrong = await raw(port, pairBody("nope"));
+        expect(wrong.status).toBe(400);
+        expect(JSON.parse(wrong.body)).toEqual({
+          error: "비밀번호가 맞지 않습니다.",
+        });
+        expect(wrong.headers["set-cookie"]).toBeUndefined();
+
+        const limited = await raw(port, pairBody("slow"));
+        expect(limited.status).toBe(429);
+        expect(JSON.parse(limited.body)).toEqual({ error: "잠시 뒤에" });
+      });
+    });
+
+    it("X-Forwarded-Proto가 https일 때만 쿠키에 Secure가 붙는다", async () => {
+      await withServer(async (port) => {
+        const plain = await raw(port, pairBody("hunter2-hunter2"));
+        expect(plain.status).toBe(200);
+        expect(String(plain.headers["set-cookie"])).not.toContain("Secure");
+
+        const forwarded = pairBody("hunter2-hunter2");
+        const secure = await raw(port, {
+          ...forwarded,
+          headers: { ...forwarded.headers, "x-forwarded-proto": "https" },
+        });
+        expect(String(secure.headers["set-cookie"])).toContain("Secure");
+        expect(String(secure.headers["set-cookie"])).toContain("HttpOnly");
+      });
+    });
+
+    it("trustForwardedProto가 꺼져 있으면 그 헤더를 보지 않는다", async () => {
+      const forwarded = pairBody("123456");
+      const res = await request({
+        ...forwarded,
+        headers: { ...forwarded.headers, "x-forwarded-proto": "https" },
+      });
+      expect(res.status).toBe(200);
+      expect(String(res.headers["set-cookie"])).not.toContain("Secure");
+    });
+
+    it("서버 정책에서는 외부 뷰어 경로와 모바일 설정을 바꿀 수 없다", async () => {
+      await withServer(async (port) => {
+        setConfigHandler.mockClear();
+        for (const key of [
+          "externalImageViewerPath",
+          "externalArchiveViewerPath",
+          "mobileWebPort",
+        ]) {
+          const res = await invokeOn(port, "set-config", [{ key, value: "x" }]);
+          expect(res.status).toBe(403);
+          expect(JSON.parse(res.body)).toEqual({
+            error: "서버에서는 바꿀 수 없는 설정입니다.",
+          });
+        }
+        expect(setConfigHandler).not.toHaveBeenCalled();
+
+        const allowed = await invokeOn(port, "set-config", [
+          { key: "downloadPath", value: "/library" },
+        ]);
+        expect(allowed.status).toBe(200);
+        expect(setConfigHandler).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("서버 정책에서는 PC 전용이던 채널도 등록돼 있으면 통과한다", async () => {
+      await withServer(async (port) => {
+        pcOnlyHandler.mockClear();
+        const res = await invokeOn(port, "add-library-folder", []);
+        expect(res.status).toBe(200);
+        expect(pcOnlyHandler).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });

@@ -1,0 +1,13 @@
+node_modules
+build
+dist
+.git
+.claude
+.superpowers
+docs
+tests
+data
+library
+*.sqlite3*
+database.db*
+.env

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
+import { SERVER_UPDATE_COMMAND } from "@/lib/serverUpdate";
 import * as api from "@/api";
 import { ipcRenderer } from "@/api";
 import ChangelogDialog from "@/components/common/ChangelogDialog.vue";
@@ -161,12 +162,19 @@ onMounted(async () => {
             >v{{ appVersion }}</span
           >
         </div>
-        <!-- 업데이트는 PC 앱을 내려받아 다시 설치하므로 휴대폰에서는 감춘다 -->
-        <div v-if="!IS_REMOTE" class="grid grid-cols-3 items-center gap-4">
+        <!-- PC 앱의 업데이트는 PC에서만 할 수 있어 휴대폰에서는 감춘다. 서버에서는 확인만 한다 -->
+        <div
+          v-if="!IS_REMOTE || IS_SERVER"
+          class="grid grid-cols-3 items-center gap-4"
+        >
           <div class="col-span-2">
             <Label>업데이트</Label>
             <p class="text-muted-foreground text-sm">
-              앱 업데이트를 확인하고 설치합니다.
+              {{
+                IS_SERVER
+                  ? "새 버전이 있는지 확인합니다."
+                  : "앱 업데이트를 확인하고 설치합니다."
+              }}
             </p>
           </div>
           <Button
@@ -185,7 +193,7 @@ onMounted(async () => {
             업데이트 확인
           </Button>
         </div>
-        <div v-if="!IS_REMOTE">
+        <div v-if="!IS_REMOTE || IS_SERVER">
           <!-- 설치 버전: 업데이트 가능 -->
           <div
             v-if="updateStatus === 'update-available' && !isPortableVersion"
@@ -204,16 +212,29 @@ onMounted(async () => {
             v-if="
               updateStatus === 'update-available-portable' && isPortableVersion
             "
-            class="flex items-center justify-between text-green-600"
+            class="flex items-center justify-between gap-4 text-green-600"
           >
-            <p class="text-sm font-medium">
-              새로운 업데이트 사용 가능: {{ latestVersion }}
-            </p>
+            <div class="min-w-0 space-y-1">
+              <p class="text-sm font-medium">
+                {{
+                  IS_SERVER
+                    ? `새 버전: v${latestVersion}`
+                    : `새로운 업데이트 사용 가능: ${latestVersion}`
+                }}
+              </p>
+              <div
+                v-if="IS_SERVER"
+                class="text-muted-foreground space-y-1 text-xs break-keep"
+              >
+                <p>서버에서 아래 명령을 실행하면 업데이트됩니다.</p>
+                <code class="block">{{ SERVER_UPDATE_COMMAND }}</code>
+              </div>
+            </div>
             <Button
               variant="outline"
               @click="api.openExternalLink(githubReleasesUrl)"
             >
-              GitHub에서 수동 다운로드
+              {{ IS_SERVER ? "변경 내용" : "GitHub에서 수동 다운로드" }}
             </Button>
           </div>
 

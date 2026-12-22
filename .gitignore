@@ -12,6 +12,8 @@ dev.sqlite3-wal
 
 licenses.json
 
+.env
+
 .claude/worktrees/
 .superpowers/
 docs/plans/

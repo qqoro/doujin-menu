@@ -12,9 +12,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import ServerFolderDialog from "@/components/common/ServerFolderDialog.vue";
 import LibraryScanProgress from "@/components/feature/LibraryScanProgress.vue";
 import SettingItem from "@/components/feature/settings/SettingItem.vue";
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
 import { Icon } from "@iconify/vue";
 import { onMounted, onUnmounted, ref } from "vue";
 import { toast } from "vue-sonner";
@@ -103,6 +104,28 @@ const addLibraryFolder = async () => {
     }
   } else if (result.error && result.error !== "No folder selected.") {
     toast.error("폴더 추가에 실패했습니다.", { description: result.error });
+  }
+};
+
+const folderDialogOpen = ref(false);
+
+const addServerFolder = async (folderPath: string) => {
+  try {
+    const result = await ipcRenderer.invoke(
+      "add-library-folder-path",
+      folderPath,
+    );
+    if (result.success) {
+      await loadLibraryFolders();
+    } else if (result.alreadyExists?.length) {
+      toast.info("이미 등록된 폴더입니다.");
+    } else {
+      toast.error("폴더 추가에 실패했습니다.", { description: result.error });
+    }
+  } catch (error) {
+    toast.error("폴더 추가에 실패했습니다.", {
+      description: (error as Error).message,
+    });
   }
 };
 
@@ -281,6 +304,17 @@ const generateMissingInfoFiles = async () => {
           <Icon icon="solar:add-folder-bold-duotone" class="h-5 w-5" />
           라이브러리 폴더 추가
         </Button>
+      </CardFooter>
+      <CardFooter v-else-if="IS_SERVER">
+        <Button class="w-full" @click="folderDialogOpen = true">
+          <Icon icon="solar:add-folder-bold-duotone" class="h-5 w-5" />
+          라이브러리 폴더 추가
+        </Button>
+        <ServerFolderDialog
+          v-model:open="folderDialogOpen"
+          title="라이브러리 폴더 추가"
+          @submit="addServerFolder"
+        />
       </CardFooter>
     </Card>
 

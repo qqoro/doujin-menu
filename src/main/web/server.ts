@@ -13,26 +13,47 @@ import { getInvokeHandler } from "./ipcRegistry.js";
 import { resolveAllowedMediaFile } from "./mediaFiles.js";
 import { classifyRoute, isPrivateIPv4 } from "./network.js";
 import {
-  isBlockedWebConfigWrite,
-  MOBILE_SETTINGS_MESSAGE,
-  PC_ONLY_INVOKE_CHANNELS,
-  PC_ONLY_MESSAGE,
+  desktopWebPolicy,
+  isBlockedConfigWrite,
   sanitizeWebResponse,
+  type WebPolicy,
 } from "./webPolicy.js";
 
 export type RendererSource =
   { kind: "static"; dir: string } | { kind: "proxy"; port: number };
 
+export type PairFailure = "invalid" | "rate-limited" | "closed";
+
 export interface WebAuth {
+  /** 접속 화면이 무엇을 물을지. 없으면 연결 코드 */
+  mode?: "code" | "password";
   /** 유효하면 기기 id */
   verify(token: string): string | null;
   pair(
-    code: string,
+    secret: string,
     info: { userAgent: string; route: MobileRoute },
-  ):
-    | { ok: true; token: string }
-    | { ok: false; reason: "invalid" | "rate-limited" | "closed" };
+  ): { ok: true; token: string } | { ok: false; reason: PairFailure };
+  /** 실패 이유를 사용자에게 보여 줄 문구. 없으면 연결 코드의 문구 */
+  describeFailure?(reason: PairFailure): string;
 }
+
+/** PC 화면의 연결 코드로 붙을 때의 실패 문구 */
+export const describeCodeFailure = (reason: PairFailure): string => {
+  if (reason === "rate-limited") {
+    return "시도가 너무 많습니다. 1분 뒤에 다시 입력하세요.";
+  }
+  if (reason === "closed") {
+    return "PC에서 동인메뉴판의 모바일 페이지를 연 상태에서 입력하세요.";
+  }
+  // 5분마다 바뀌므로 오래된 QR을 찍은 경우가 많다
+  return "코드가 만료되었거나 맞지 않습니다. PC 화면의 새 코드를 확인하세요.";
+};
+
+const PAIR_FAILURE_STATUS: Record<PairFailure, number> = {
+  invalid: 400,
+  "rate-limited": 429,
+  closed: 403,
+};
 
 export interface WebServerOptions {
   port: number;
@@ -41,6 +62,12 @@ export interface WebServerOptions {
   renderer: RendererSource;
   mediaRoots: string[];
   auth: WebAuth;
+  /** 없으면 PC 앱에 붙은 휴대폰용 정책 */
+  policy?: WebPolicy;
+  /** false면 Host 검사를 하지 않는다. 모든 데이터 요청이 쿠키를 요구할 때만 끈다 */
+  checkHost?: boolean;
+  /** 리버스 프록시의 X-Forwarded-Proto가 https면 쿠키에 Secure를 붙인다 */
+  trustForwardedProto?: boolean;
   /** 직접 입력한 접속 주소. Host 허용, 경로 분류, Secure 판단에 쓴다 */
   customOrigin?: () => { hostname: string; secure: boolean } | null;
 }
@@ -119,6 +146,16 @@ const buildDeviceCookie = (token: string, secure: boolean) =>
   `${DEVICE_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_MAX_AGE_S}` +
   (secure ? "; Secure" : "");
 
+/**
+ * 파일을 응답으로 흘려보낸다. 확인과 열기 사이에 파일이 지워지면 스트림이 error를 내는데,
+ * 받는 곳이 없으면 프로세스가 죽는다.
+ */
+const pipeFile = (filePath: string, res: ServerResponse) => {
+  createReadStream(filePath)
+    .on("error", () => res.destroy())
+    .pipe(res);
+};
+
 const isFile = (filePath: string) =>
   fs
     .stat(filePath)
@@ -130,6 +167,9 @@ export function startWebServer(
 ): Promise<WebServerHandle> {
   // 열린 SSE 응답 → 기기 id
   const sseResponses = new Map<ServerResponse, string>();
+  const policy = options.policy ?? desktopWebPolicy;
+  const describeFailure =
+    options.auth.describeFailure?.bind(options.auth) ?? describeCodeFailure;
 
   const handleInvoke = async (
     req: IncomingMessage,
@@ -143,8 +183,8 @@ export function startWebServer(
       sendJson(res, 403, { error: "허용되지 않은 요청입니다." });
       return;
     }
-    if (PC_ONLY_INVOKE_CHANNELS.has(channel)) {
-      sendJson(res, 403, { error: PC_ONLY_MESSAGE });
+    if (policy.blockedChannels.has(channel)) {
+      sendJson(res, 403, { error: policy.blockedChannelMessage });
       return;
     }
     const handler = getInvokeHandler(channel);
@@ -163,8 +203,8 @@ export function startWebServer(
       sendJson(res, 400, { error: (error as Error).message });
       return;
     }
-    if (isBlockedWebConfigWrite(channel, args)) {
-      sendJson(res, 403, { error: MOBILE_SETTINGS_MESSAGE });
+    if (isBlockedConfigWrite(policy, channel, args)) {
+      sendJson(res, 403, { error: policy.blockedConfigMessage });
       return;
     }
 
@@ -214,21 +254,11 @@ export function startWebServer(
     if (result.ok) {
       res.setHeader("Set-Cookie", buildDeviceCookie(result.token, secure));
       sendJson(res, 200, { ok: true });
-    } else if (result.reason === "rate-limited") {
-      sendJson(res, 429, {
-        error: "시도가 너무 많습니다. 1분 뒤에 다시 입력하세요.",
-      });
-    } else if (result.reason === "closed") {
-      sendJson(res, 403, {
-        error: "PC에서 동인메뉴판의 모바일 페이지를 연 상태에서 입력하세요.",
-      });
-    } else {
-      // 5분마다 바뀌므로 오래된 QR을 찍은 경우가 많다
-      sendJson(res, 400, {
-        error:
-          "코드가 만료되었거나 맞지 않습니다. PC 화면의 새 코드를 확인하세요.",
-      });
+      return;
     }
+    sendJson(res, PAIR_FAILURE_STATUS[result.reason], {
+      error: describeFailure(result.reason),
+    });
   };
 
   const handleEvents = (
@@ -278,7 +308,7 @@ export function startWebServer(
       "Content-Type": imageMimeType(filePath),
       "Cache-Control": "private, max-age=86400",
     });
-    createReadStream(filePath).pipe(res);
+    pipeFile(filePath, res);
   };
 
   const handleStatic = async (
@@ -298,7 +328,7 @@ export function startWebServer(
         STATIC_MIME[path.extname(filePath).toLowerCase()] ??
         "application/octet-stream",
     });
-    createReadStream(filePath).pipe(res);
+    pipeFile(filePath, res);
   };
 
   const handleProxy = (
@@ -334,7 +364,10 @@ export function startWebServer(
         .replace(/:\d+$/, "")
         .toLowerCase();
       const custom = options.customOrigin?.() ?? null;
-      if (!hostname || !isAllowedHost(hostname, custom?.hostname ?? null)) {
+      if (
+        options.checkHost !== false &&
+        (!hostname || !isAllowedHost(hostname, custom?.hostname ?? null))
+      ) {
         res.writeHead(403).end();
         return;
       }
@@ -347,9 +380,21 @@ export function startWebServer(
         // 바로 들어온 것이고, 거기에 Secure를 붙이면 브라우저가 쿠키를 버려 코드 입력이 반복된다
         const viaTailscaleHttps =
           route === "tailscale" && !/:\d+$/.test(req.headers.host ?? "");
-        const secure =
-          viaTailscaleHttps || (route === "custom" && !!custom?.secure);
+        const forwardedProto = String(req.headers["x-forwarded-proto"] ?? "")
+          .split(",")[0]
+          .trim()
+          .toLowerCase();
+        // 이 헤더를 속여도 속인 쪽의 쿠키가 버려질 뿐이다
+        const secure = options.trustForwardedProto
+          ? forwardedProto === "https"
+          : viaTailscaleHttps || (route === "custom" && !!custom?.secure);
         return handlePair(req, res, route, secure);
+      }
+
+      // 접속 화면이 코드를 물을지 비밀번호를 물을지. 로그인 전에 알아야 해서 열어 둔다
+      if (pathname === "/api/mode" && req.method === "GET") {
+        sendJson(res, 200, { auth: options.auth.mode ?? "code" });
+        return;
       }
 
       // 앱 셸(정적 파일)에는 데이터가 없고 페어링 화면이 그 위에 그려져야 하므로 열어 둔다.
@@ -382,10 +427,13 @@ export function startWebServer(
       }
       const pageMatch = /^\/media\/page\/(\d+)\/(\d+)$/.exec(pathname);
       if (pageMatch) {
-        return sendPage(
-          res,
-          await serveBookPage(parseInt(pageMatch[1]), parseInt(pageMatch[2])),
+        const page = await serveBookPage(
+          parseInt(pageMatch[1]),
+          parseInt(pageMatch[2]),
         );
+        // 책 파일은 같은 주소인 채로 바뀔 수 있어 원격 페이지보다 짧게 둔다
+        if (page.ok) page.headers.set("Cache-Control", "private, max-age=3600");
+        return sendPage(res, page);
       }
       const remoteMatch = /^\/media\/page\/hitomi\/(\d+)\/(\d+)$/.exec(
         pathname,

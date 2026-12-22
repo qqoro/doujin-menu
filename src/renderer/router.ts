@@ -5,7 +5,7 @@ import Downloader from "./components/pages/Downloader.vue";
 import Library from "./components/pages/Library.vue";
 import Settings from "./components/pages/Settings.vue";
 import Viewer from "./components/pages/Viewer.vue";
-import { IS_REMOTE } from "./lib/runtime";
+import { IS_REMOTE, IS_SERVER } from "./lib/runtime";
 
 // 휴대폰 브라우저에는 electron-log를 받아 줄 메인 프로세스 연결이 없다
 const log = IS_REMOTE ? console : electronLog;
@@ -38,9 +38,16 @@ const routes: RouteRecordRaw[] = [
         name: "Statistics",
         component: () => import("./components/pages/Statistics.vue"),
       },
-      // 연결 코드와 기기 관리는 PC에서만 한다
+      // 연결 코드와 기기 관리는 PC에서 한다. 서버에는 PC가 없어 기기 목록만 보여 준다
       ...(IS_REMOTE
-        ? [{ path: "/mobile", redirect: "/library" }]
+        ? [
+            {
+              path: "/mobile",
+              name: "ServerDevices",
+              component: () => import("./components/pages/ServerDevices.vue"),
+              beforeEnter: () => (IS_SERVER ? true : "/library"),
+            },
+          ]
         : [
             {
               path: "/mobile",

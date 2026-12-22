@@ -95,7 +95,8 @@ import { useDownloadQueueStore } from "@/store/downloadQueueStore";
 import { useGalleryStatusStore } from "@/store/galleryStatusStore";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useUiStore } from "@/store/uiStore";
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
+import ServerFolderDialog from "@/components/common/ServerFolderDialog.vue";
 import { Icon } from "@iconify/vue";
 import { storeToRefs } from "pinia";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/vue-query";
@@ -1389,7 +1390,20 @@ const scrollToIndexWhenReady = (localIndex: number) => {
   );
 };
 
+const saveDownloadPath = async (value: string) => {
+  downloadPath.value = value;
+  await ipcRenderer.invoke("set-config", { key: "downloadPath", value });
+  await refreshDownloadPathCheck();
+};
+
+const downloadPathDialogOpen = ref(false);
+
 const openFolderDialog = async () => {
+  // 서버에는 폴더 선택 창을 띄울 PC가 없다
+  if (IS_SERVER) {
+    downloadPathDialogOpen.value = true;
+    return;
+  }
   const result = await ipcRenderer.invoke("select-folder");
   if (result.success && result.path) {
     downloadPath.value = result.path;
@@ -1649,8 +1663,17 @@ useSearchPersistence(searchQuery, "downloader-search-query");
         </HelpDialog>
       </template>
       <template #actions>
-        <!-- 다운로드 경로 칩. 경로 변경·폴더 열기 모두 PC에서만 된다 -->
-        <DropdownMenu v-if="!IS_REMOTE">
+        <!-- 다운로드 경로 칩. PC 앱에 붙은 휴대폰에서는 숨긴다. 서버에서는 서버 안의 폴더를 고른다 -->
+        <ServerFolderDialog
+          v-if="IS_SERVER"
+          v-model:open="downloadPathDialogOpen"
+          title="다운로드 폴더"
+          description="라이브러리 폴더 안이어야 받은 책이 보입니다."
+          :initial="downloadPath"
+          require-writable
+          @submit="saveDownloadPath"
+        />
+        <DropdownMenu v-if="!IS_REMOTE || IS_SERVER">
           <DropdownMenuTrigger as-child>
             <Button
               variant="outline"
@@ -1672,6 +1695,7 @@ useSearchPersistence(searchQuery, "downloader-search-query");
               경로 변경
             </DropdownMenuItem>
             <DropdownMenuItem
+              v-if="!IS_SERVER"
               :disabled="!downloadPath"
               @click="openDownloadFolder"
             >
@@ -2375,13 +2399,16 @@ useSearchPersistence(searchQuery, "downloader-search-query");
         <AlertDialogTitle>책을 삭제하시겠습니까?</AlertDialogTitle>
         <AlertDialogDescription>
           {{
-            permanentDelete
+            permanentDelete || IS_SERVER
               ? "데이터베이스에서 책 정보가 삭제되고, 파일이 영구적으로 삭제됩니다."
               : "데이터베이스에서 책 정보가 삭제되고, 파일은 휴지통으로 이동합니다."
           }}
         </AlertDialogDescription>
       </AlertDialogHeader>
-      <Label class="flex cursor-pointer items-center gap-2 font-normal">
+      <Label
+        v-if="!IS_SERVER"
+        class="flex cursor-pointer items-center gap-2 font-normal"
+      >
         <Checkbox v-model="permanentDelete" />
         휴지통을 거치지 않고 영구 삭제
       </Label>

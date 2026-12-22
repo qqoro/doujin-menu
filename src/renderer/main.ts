@@ -15,7 +15,7 @@ import {
 } from "./api";
 import { listenForInstallPrompt } from "./composables/usePwaInstall";
 import { hasSession, requestPairing, takePairCode } from "./lib/pairing";
-import { IS_REMOTE } from "./lib/runtime";
+import { IS_REMOTE, IS_SERVER, loadRuntimeMode } from "./lib/runtime";
 import { WebUnauthorizedError } from "./lib/webIpc";
 import App from "./App.vue";
 import PairingScreen from "./components/pages/PairingScreen.vue";
@@ -38,7 +38,10 @@ const pairFromUrl = async (): Promise<string | undefined> => {
 };
 
 (async () => {
-  const pairError = IS_REMOTE ? await pairFromUrl() : undefined;
+  // 접속 화면이 코드를 물을지 비밀번호를 물을지가 여기서 정해진다
+  await loadRuntimeMode(window.fetch.bind(window));
+  // 서버에는 QR로 넘겨받는 연결 코드가 없다
+  const pairError = IS_REMOTE && !IS_SERVER ? await pairFromUrl() : undefined;
 
   let config;
   try {

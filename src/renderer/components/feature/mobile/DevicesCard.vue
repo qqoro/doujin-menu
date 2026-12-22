@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IS_SERVER } from "@/lib/runtime";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,7 +28,8 @@ const now = useNow({ interval: 30_000 });
         연결된 기기
       </CardTitle>
       <CardDescription>
-        해제하면 그 기기는 다음 접속 때 코드를 다시 입력해야 합니다.
+        해제하면 그 기기는 다음 접속 때
+        {{ IS_SERVER ? "비밀번호" : "코드" }}를 다시 입력해야 합니다.
       </CardDescription>
     </CardHeader>
     <CardContent>

@@ -14,6 +14,8 @@
     "build:port": "vue-tsc --noEmit && node scripts/build.js && electron-builder --win portable --publish=never",
     "build:win": "vue-tsc --noEmit && node scripts/build.js && electron-builder --win --publish=never",
     "build:port:win": "vue-tsc --noEmit && node scripts/build.js && electron-builder --win portable --publish=never",
+    "build:server": "vue-tsc --noEmit && node scripts/build-server.js",
+    "start:server": "node --env-file-if-exists=.env build/main/main/server.js",
     "prepare": "husky",
     "format": "prettier --write src",
     "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs,.ts,.tsx,.cts,.mts",

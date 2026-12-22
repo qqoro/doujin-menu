@@ -40,7 +40,7 @@ import { useWakeLock } from "@/composables/useWakeLock";
 import { useWindowEvent } from "@/composables/useWindowEvent";
 import { readLastInterval, writeLastInterval } from "@/lib/autoPlayPrefs";
 import { pagesToPreload } from "@/lib/remotePage";
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
 import { hasOpenDialog } from "@/lib/utils";
 import { classifyTap } from "@/lib/viewerTouch";
 import { useUiStore } from "@/store/uiStore";
@@ -487,13 +487,14 @@ const PRELOAD_AHEAD = 3;
 // 참조를 놓으면 받던 요청이 버려질 수 있어 다음 갱신까지 들고 있는다
 const preloadedPages: HTMLImageElement[] = [];
 
-// 로컬 책은 디스크에서 바로 읽으므로 원격일 때만 미리 받는다. 웹툰 모드는
-// 화면 근처 이미지를 브라우저가 알아서 받는다
+// PC 앱의 책은 디스크에서 바로 읽으므로 네트워크를 탈 때만 미리 받는다. 웹툰
+// 모드는 화면 근처 이미지를 브라우저가 알아서 받는다
 watch(
   [currentPage, pagePaths, readingMode, viewerDoublePageView, galleryId],
   () => {
     preloadedPages.length = 0;
-    if (galleryId.value === null || readingMode.value === "webtoon") return;
+    const overNetwork = IS_REMOTE || galleryId.value !== null;
+    if (!overNetwork || readingMode.value === "webtoon") return;
 
     const ahead = viewerDoublePageView.value
       ? PRELOAD_AHEAD * 2
@@ -1143,13 +1144,16 @@ useKeybindings(
           <AlertDialogTitle>책을 삭제하시겠습니까?</AlertDialogTitle>
           <AlertDialogDescription>
             {{
-              permanentDelete
+              permanentDelete || IS_SERVER
                 ? "책과 관련된 모든 데이터가 삭제되고, 파일이 영구적으로 삭제됩니다."
                 : "책과 관련된 모든 데이터가 삭제되고, 파일은 휴지통으로 이동합니다."
             }}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <Label class="flex cursor-pointer items-center gap-2 font-normal">
+        <Label
+          v-if="!IS_SERVER"
+          class="flex cursor-pointer items-center gap-2 font-normal"
+        >
           <Checkbox v-model="permanentDelete" />
           휴지통을 거치지 않고 영구 삭제
         </Label>

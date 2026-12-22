@@ -325,6 +325,40 @@ export const addLibraryFolders = (filePaths: string[]) => {
   }
 };
 
+const FOLDER_PATH_ERRORS = {
+  empty: "경로를 입력하세요.",
+  relative: "절대 경로로 입력하세요.",
+  root: "드라이브나 루트 전체는 라이브러리로 쓸 수 없습니다.",
+  missing: "폴더를 찾을 수 없습니다.",
+  notFolder: "폴더가 아닙니다.",
+} as const;
+
+/**
+ * 글자로 받은 경로를 라이브러리 폴더로 등록한다.
+ * 폴더 선택 창을 띄울 화면이 없는 서버에서 쓴다.
+ */
+export const handleAddLibraryFolderPath = async (input: unknown) => {
+  const typed = typeof input === "string" ? input.trim() : "";
+  if (!typed) return { success: false, error: FOLDER_PATH_ERRORS.empty };
+  if (!path.isAbsolute(typed)) {
+    return { success: false, error: FOLDER_PATH_ERRORS.relative };
+  }
+
+  // ..과 .을 풀고 나서 본다. /etc/.. 처럼 돌려 말한 루트도 걸러야 한다
+  const folderPath = path.resolve(typed);
+  const { root } = path.parse(folderPath);
+  if (folderPath.length <= root.length) {
+    return { success: false, error: FOLDER_PATH_ERRORS.root };
+  }
+
+  const stat = await fs.stat(folderPath).catch(() => null);
+  if (!stat) return { success: false, error: FOLDER_PATH_ERRORS.missing };
+  if (!stat.isDirectory()) {
+    return { success: false, error: FOLDER_PATH_ERRORS.notFolder };
+  }
+  return addLibraryFolders([folderPath]);
+};
+
 async function deleteBooksInFolder(folderPath: string) {
   await db.transaction(async (trx) => {
     const booksToDelete = await trx("Book")
@@ -471,6 +505,14 @@ export const handleResetAllData = async () => {
 export function registerConfigHandlers() {
   // 전체 설정 불러오기
   ipc.handle("get-config", (_event) => handleGetConfig());
+  ipc.handle("get-initial-lock-status", () => {
+    const useLock = store.get("useAppLock");
+    const passwordSet = !!store.get("appLockPassword");
+    return useLock && passwordSet;
+  });
+  ipc.handle("add-library-folder-path", (_event, input) =>
+    handleAddLibraryFolderPath(input),
+  );
   // 특정 설정 값 불러오기
   ipc.handle("get-config-value", (_event, key) => handleGetConfigValue(key));
   // 설정 저장하기

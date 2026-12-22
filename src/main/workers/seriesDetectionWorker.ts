@@ -1,4 +1,3 @@
-import log from "electron-log";
 import knex from "knex";
 import { parentPort } from "worker_threads";
 import {
@@ -27,7 +26,6 @@ parentPort?.on(
           : await assignNewBooks(db, job.bookIds, options);
       reply = { success: true, data };
     } catch (error) {
-      log.error("[Worker] 시리즈 작업 실패:", error);
       reply = { success: false, error: (error as Error).message };
     }
     // 답을 받으면 워커가 종료되므로 연결을 먼저 닫는다

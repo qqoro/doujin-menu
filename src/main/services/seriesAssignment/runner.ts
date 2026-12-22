@@ -1,4 +1,4 @@
-import { platform } from "../../platform/index.js";
+import { log, platform } from "../../platform/index.js";
 import { fileURLToPath } from "url";
 import { Worker } from "worker_threads";
 import type { SeriesRange } from "../../../types/ipc.js";
@@ -49,7 +49,10 @@ const runInWorker = (message: SeriesWorkerMessage) =>
     worker.on("message", (reply: SeriesWorkerReply) => {
       void worker.terminate();
       if (reply.success) resolve(reply.data);
-      else reject(new Error(reply.error));
+      else {
+        log.error("[Worker] 시리즈 작업 실패:", reply.error);
+        reject(new Error(reply.error));
+      }
     });
     worker.on("error", reject);
     worker.on("exit", (code) => {

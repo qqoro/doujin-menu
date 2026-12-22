@@ -41,3 +41,37 @@ describe("toMediaUrl", () => {
     );
   });
 });
+
+describe("toMediaUrl (리눅스 서버의 경로)", () => {
+  const pathOf = (url: string) =>
+    new URLSearchParams(toMediaUrl(url, true).split("?")[1]).get("path");
+
+  it("리눅스 표지 경로는 맨 앞의 /를 지킨다", () => {
+    expect(pathOf("file:///data/thumbnails/5.webp")).toBe(
+      "/data/thumbnails/5.webp",
+    );
+  });
+
+  it("캐시 버전이 붙어도 경로와 쿼리를 나눈다", () => {
+    expect(toMediaUrl("file:///data/thumbnails/5.webp?v=3", true)).toBe(
+      `/media/file?path=${encodeURIComponent("/data/thumbnails/5.webp")}&v=3`,
+    );
+  });
+
+  it("퍼센트 인코딩된 리눅스 경로를 풀고 /를 지킨다", () => {
+    expect(pathOf("file:///data/temp/%ED%95%9C%EA%B8%80%20a.webp")).toBe(
+      "/data/temp/한글 a.webp",
+    );
+  });
+
+  it("윈도우 드라이브 경로에는 /를 붙이지 않는다", () => {
+    expect(pathOf("file:///C:/Users/a/thumbnails/5.webp")).toBe(
+      "C:/Users/a/thumbnails/5.webp",
+    );
+    expect(pathOf("file://C:\\Users\\a\\5.webp")).toBe("C:\\Users\\a\\5.webp");
+  });
+
+  it("인코딩이 깨진 경로도 던지지 않는다", () => {
+    expect(pathOf("file:///data/100%.webp")).toBe("/data/100%.webp");
+  });
+});

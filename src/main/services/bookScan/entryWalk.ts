@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import type { Knex } from "knex";
 import path from "path";
 import db from "../../db/index.js";
+import { toNativePath } from "../../utils/libraryPath.js";
 import { log as console } from "../../platform/index.js";
 import { fileMtimeOrNull, sidecarPathFor } from "../bookInfo/infoFile.js";
 import { readBookFromDisk } from "./bookReader.js";
@@ -34,7 +35,7 @@ const walk = (directoryPath: string) =>
 // dirent를 써서 항목마다 fs.stat을 부르지 않는다
 function bookEntryAt(entry: unknown) {
   const { path: rawPath, dirent } = entry as fg.Entry;
-  const itemPath = rawPath.replaceAll("/", "\\");
+  const itemPath = toNativePath(rawPath);
   const ext = path.extname(itemPath).toLowerCase();
   const isDirectory = dirent.isDirectory();
   const isFile = dirent.isFile();

@@ -1,3 +1,5 @@
+import { IS_SERVER } from "./runtime";
+
 export type PairResult = { ok: true } | { ok: false; message: string };
 
 const PAIR_PARAM = "pair";
@@ -26,7 +28,12 @@ export async function requestPairing(
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     return { ok: false, message: body.error ?? `HTTP ${res.status}` };
   } catch {
-    return { ok: false, message: "PC에 연결할 수 없습니다." };
+    return {
+      ok: false,
+      message: IS_SERVER
+        ? "서버에 연결할 수 없습니다."
+        : "PC에 연결할 수 없습니다.",
+    };
   }
 }
 

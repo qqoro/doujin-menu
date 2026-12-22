@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/tooltip";
 import { ipcRenderer } from "@/api";
 import { clearScrollPosition } from "@/composables/useScrollRestoration";
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
 import { cn } from "@/lib/utils";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useUiStore } from "@/store/uiStore";
@@ -108,9 +108,11 @@ const allNavSections: { label: string; items: NavItem[] }[] = [
       {
         to: "/mobile",
         name: "Mobile",
-        icon: "solar:smartphone-2-bold-duotone",
-        label: "모바일",
-        pcOnly: true,
+        icon: IS_SERVER
+          ? "solar:devices-bold-duotone"
+          : "solar:smartphone-2-bold-duotone",
+        label: IS_SERVER ? "연결된 기기" : "모바일",
+        pcOnly: !IS_SERVER,
       },
       {
         to: "/settings",

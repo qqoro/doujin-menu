@@ -56,6 +56,7 @@ onUnmounted(() => {
       <!-- 다운로드 큐: no-drag 영역 유지 -->
       <div
         class="flex h-full items-center px-1"
+        :class="{ 'pr-3': IS_REMOTE }"
         style="-webkit-app-region: no-drag"
       >
         <InstallAppButton v-if="IS_REMOTE" />

@@ -19,6 +19,14 @@ export function captureIpcHandlers(ipc: HandleTarget): void {
   };
 }
 
+/** ipcMain이 없는 서버에서 핸들러를 바로 등록한다 */
+export function registerInvokeHandler(
+  channel: string,
+  listener: InvokeHandler,
+): void {
+  handlers.set(channel, listener);
+}
+
 export function getInvokeHandler(channel: string): InvokeHandler | undefined {
   return handlers.get(channel);
 }

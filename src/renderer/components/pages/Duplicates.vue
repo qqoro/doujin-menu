@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IS_SERVER } from "@/lib/runtime";
 import { invalidateAfterBookDelete } from "@/lib/bookQueries";
 import {
   backfillCoverHashes,
@@ -531,6 +532,7 @@ const confirmPermanent = () => performDelete(true);
       </div>
       <div class="flex items-center gap-2">
         <Button
+          v-if="!IS_SERVER"
           variant="outline"
           :disabled="selectedCount === 0 || isDeleting"
           @click="isTrashDialogOpen = true"

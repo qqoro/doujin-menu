@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IS_SERVER } from "@/lib/runtime";
 import { invalidateBookLists } from "@/lib/bookQueries";
 import HelpDialog from "@/components/common/HelpDialog.vue";
 import {
@@ -1187,7 +1188,7 @@ const {
           <AlertDialogTitle>책을 삭제하시겠습니까?</AlertDialogTitle>
           <AlertDialogDescription>
             {{
-              permanentDelete
+              permanentDelete || IS_SERVER
                 ? "데이터베이스에서 책 정보가 삭제되고, 파일이 영구적으로 삭제됩니다."
                 : "데이터베이스에서 책 정보가 삭제되고, 파일은 휴지통으로 이동합니다."
             }}
@@ -1196,7 +1197,10 @@ const {
         <p v-if="deleteTarget" class="truncate text-sm font-medium">
           {{ deleteTarget.title }}
         </p>
-        <Label class="flex cursor-pointer items-center gap-2 font-normal">
+        <Label
+          v-if="!IS_SERVER"
+          class="flex cursor-pointer items-center gap-2 font-normal"
+        >
           <Checkbox v-model="permanentDelete" />
           휴지통을 거치지 않고 영구 삭제
         </Label>

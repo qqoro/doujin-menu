@@ -1,0 +1,27 @@
+# 사용법
+#   cp docker-compose.example.yml docker-compose.yml
+#   echo "DM_PASSWORD=<8자 이상>" > .env
+#   echo "PUID=$(id -u)" >> .env
+#   echo "PGID=$(id -g)" >> .env
+#   mkdir -p data library
+#   docker compose up -d
+services:
+  doujin-menu:
+    image: qqoro/doujin-menu:latest
+    # 저장소를 받아 직접 빌드하려면 위 줄을 지우고 아래 줄을 쓴다
+    # build: .
+    restart: unless-stopped
+    # 받은 책과 DB가 이 계정 소유로 생긴다. data와 library에 쓸 수 있는 계정이어야 한다
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      # 접속 비밀번호. 같은 폴더의 .env에서 읽는다. 이 파일에 직접 쓰지 않는다
+      DM_PASSWORD: ${DM_PASSWORD:?DM_PASSWORD를 .env에 정해야 합니다}
+    ports:
+      # .env의 DM_HOST: 리버스 프록시로 연결하면 127.0.0.1(기본값), 직접 접속하면 0.0.0.0
+      # 0.0.0.0은 공인 IP가 있는 서버라면 암호화 없이 인터넷에도 열린다
+      - "${DM_HOST:-127.0.0.1}:${DM_PORT:-47900}:47900"
+    volumes:
+      # DB, 설정, 썸네일, 로그
+      - ./data:/data
+      # 만화 폴더. 설정 → 라이브러리에서 /library를 추가한다
+      - ./library:/library

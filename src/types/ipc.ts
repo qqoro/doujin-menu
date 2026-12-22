@@ -359,6 +359,18 @@ export interface BrowseItem {
   cover_path: string | null;
 }
 
+export type ServerFolderListing =
+  | {
+      success: true;
+      path: string;
+      /** 루트면 null */
+      parent: string | null;
+      folders: { name: string; path: string }[];
+      writable: boolean;
+    }
+  /** missing: 경로는 올바르지만 폴더가 없다. 새로 만들 수 있다 */
+  | { success: false; error: string; missing?: boolean };
+
 // IPC 채널 이름과 요청/응답 타입 매핑
 export interface IpcChannels {
   // Book handlers
@@ -618,6 +630,32 @@ export interface IpcChannels {
       alreadyExists?: string[];
       error?: string;
     };
+  };
+  /** 폴더 선택 창 없이 글자로 받은 경로를 등록한다. 서버에서 쓴다 */
+  "add-library-folder-path": {
+    request: string;
+    response: {
+      success: boolean;
+      folders?: string[];
+      added?: string[];
+      alreadyExists?: string[];
+      error?: string;
+    };
+  };
+  /** 서버 안의 하위 폴더 목록. 빈 문자열이면 시작 폴더를 연다. 서버에서만 등록된다 */
+  "list-server-folders": {
+    request: string;
+    response: ServerFolderListing;
+  };
+  /** 서버 안에 폴더를 만든다. 서버에서만 등록된다 */
+  "create-server-folder": {
+    request: string;
+    response: { success: boolean; error?: string };
+  };
+  /** 서버에 로그인한 기기 목록. 서버에서만 등록된다 */
+  "get-server-devices": {
+    request: void;
+    response: MobileDeviceInfo[];
   };
   "remove-library-folder": {
     request: string; // folderPath
