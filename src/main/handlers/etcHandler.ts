@@ -1,9 +1,15 @@
 import fg from "fast-glob";
 import fs from "fs/promises";
 import path from "path";
+import db from "../db/index.js";
 import { hitomi } from "../services/hitomi/client.js";
 import { buildInfoContent } from "../services/hitomi/gallery.js";
+import {
+  createGalleryFinder,
+  type GalleryFinder,
+} from "../services/infoLookup/galleryFinder.js";
 import { startJob, type JobContext } from "../services/jobRegistry.js";
+import { toNativePath } from "../utils/libraryPath.js";
 import { zipHasEntry } from "../utils/zipPages.js";
 import { IGNORED_GLOBS } from "../utils/systemFolders.js";
 import {
@@ -67,8 +73,38 @@ async function hasInfoFile({ itemPath, isArchive }: InfoTarget) {
     : (await fileMtimeOrNull(innerInfoPathFor(itemPath))) !== null;
 }
 
+/** 이름에 ID가 없는 책을 작가·제목·표지로 찾는 데 필요한 것 */
+export interface InfoLookup {
+  /** 스캔된 책. 키는 DB에 저장된 경로 */
+  books: Map<string, { pageCount: number; coverHash: string | null }>;
+  finder: GalleryFinder;
+}
+
+async function createInfoLookup(language: string): Promise<InfoLookup> {
+  const rows: {
+    path: string;
+    page_count: number;
+    cover_hash: string | null;
+  }[] = await db("Book").select("path", "page_count", "cover_hash");
+  return {
+    books: new Map(
+      rows.map((row) => [
+        row.path,
+        { pageCount: row.page_count, coverHash: row.cover_hash },
+      ]),
+    ),
+    finder: createGalleryFinder(language),
+  };
+}
+
 /** info.txt 일괄 생성을 시작한다. 이미 돌고 있으면 새로 시작하지 않는다 */
-export function handleGenerateMissingInfoFiles(pattern: string) {
+export function handleGenerateMissingInfoFiles({
+  pattern,
+  lookupLanguage,
+}: {
+  pattern: string;
+  lookupLanguage: string | null;
+}) {
   const libraryFolders = configStore.get("libraryFolders", []);
   if (!libraryFolders.length) {
     return { success: false, error: "라이브러리 폴더가 설정되지 않았습니다." };
@@ -87,7 +123,13 @@ export function handleGenerateMissingInfoFiles(pattern: string) {
   startJob(
     "infoGeneration",
     { total: 0, current: 0, message: "대상을 찾는 중..." },
-    (ctx) => generateMissingInfoFiles(libraryFolders, regex, ctx),
+    async (ctx) =>
+      generateMissingInfoFiles(
+        libraryFolders,
+        regex,
+        ctx,
+        lookupLanguage ? await createInfoLookup(lookupLanguage) : undefined,
+      ),
   );
   return { success: true };
 }
@@ -96,8 +138,10 @@ export async function generateMissingInfoFiles(
   libraryFolders: string[],
   regex: RegExp,
   ctx: JobContext<"infoGeneration">,
+  lookup?: InfoLookup,
 ) {
   let createdCount = 0;
+  let notFoundCount = 0;
   let skippedCount = 0;
   let errorCount = 0;
   let processedCount = 0;
@@ -151,27 +195,34 @@ export async function generateMissingInfoFiles(
           ? path.basename(target.itemPath, path.extname(target.itemPath))
           : displayName;
         const match = RegExp(regex).exec(name);
-        if (match?.[1]) {
-          const galleryId = parseInt(match[1], 10);
+        const galleryId = match?.[1] ? parseInt(match[1], 10) : null;
+        // 책이 들어 있는 상위 폴더도 대상에 섞여 있다. 스캔된 책만 찾아본다
+        const book = lookup?.books.get(toNativePath(target.itemPath));
+        if (galleryId === null && !book) {
+          statusMessage = `건너뜀 (패턴 불일치): ${displayName}`;
+          skippedCount++;
+        } else {
           try {
-            const gallery = await hitomi.galleries.retrieve(galleryId);
-            const infoFilePath = target.isArchive
-              ? sidecarPathFor(target.itemPath)
-              : innerInfoPathFor(target.itemPath);
-            await fs.writeFile(infoFilePath, buildInfoContent(gallery));
-            statusMessage = `생성 완료: ${displayName}`;
-            createdCount++;
+            const gallery =
+              galleryId !== null
+                ? await hitomi.galleries.retrieve(galleryId)
+                : await lookup!.finder.find({ name, ...book! });
+            if (gallery) {
+              const infoFilePath = target.isArchive
+                ? sidecarPathFor(target.itemPath)
+                : innerInfoPathFor(target.itemPath);
+              await fs.writeFile(infoFilePath, buildInfoContent(gallery));
+              statusMessage = `생성 완료: ${displayName}`;
+              createdCount++;
+            } else {
+              statusMessage = `못 찾음: ${displayName}`;
+              notFoundCount++;
+            }
           } catch (error) {
-            console.error(
-              `Error fetching gallery info for ID ${galleryId}`,
-              error,
-            );
+            console.error(`Error fetching gallery info for ${name}`, error);
             statusMessage = `오류 (정보 조회 실패): ${displayName}`;
             errorCount++;
           }
-        } else {
-          statusMessage = `건너뜀 (패턴 불일치): ${displayName}`;
-          skippedCount++;
         }
       }
     } catch (error) {
@@ -183,7 +234,7 @@ export async function generateMissingInfoFiles(
     ctx.update({ current: processedCount, message: statusMessage });
   }
 
-  return { createdCount, skippedCount, errorCount };
+  return { createdCount, notFoundCount, skippedCount, errorCount };
 }
 
 /**
@@ -238,7 +289,7 @@ export function registerEtcHandlers() {
     }
   });
 
-  ipc.handle("generate-missing-info-files", (_event, pattern: string) =>
-    handleGenerateMissingInfoFiles(pattern),
+  ipc.handle("generate-missing-info-files", (_event, request) =>
+    handleGenerateMissingInfoFiles(request),
   );
 }

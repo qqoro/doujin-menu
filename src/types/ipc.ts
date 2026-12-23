@@ -1151,7 +1151,12 @@ export interface IpcChannels {
     response: { success: boolean; error?: string };
   };
   "generate-missing-info-files": {
-    request: string; // pattern
+    request: {
+      /** 이름에서 갤러리 ID를 뽑는 정규식. 첫 캡처 그룹이 ID */
+      pattern: string;
+      /** ID를 못 뽑은 책을 작가·제목·표지로 찾을 언어. null이면 찾지 않는다 */
+      lookupLanguage: string | null;
+    };
     response: { success: boolean; error?: string };
   };
   "open-folder": {
@@ -1280,6 +1285,8 @@ export interface JobResults {
   scan: ScanJobResult;
   infoGeneration: {
     createdCount: number;
+    /** 작가·제목·표지로 찾았지만 확정하지 못한 책 */
+    notFoundCount: number;
     skippedCount: number;
     errorCount: number;
   };

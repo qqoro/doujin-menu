@@ -109,9 +109,16 @@ export const useJobStore = defineStore("job", () => {
     if (finished.kind === "scan") {
       showScanResult(finished.result);
     } else if (finished.kind === "infoGeneration") {
-      const { createdCount, skippedCount, errorCount } = finished.result;
+      const { createdCount, notFoundCount, skippedCount, errorCount } =
+        finished.result;
+      const counts = [
+        `${createdCount}개 생성`,
+        ...(notFoundCount > 0 ? [`${notFoundCount}개 못 찾음`] : []),
+        `${skippedCount}개 건너뜀`,
+        `${errorCount}개 오류`,
+      ];
       toast.success("info.txt 파일 생성이 완료되었습니다.", {
-        description: `${createdCount}개 생성, ${skippedCount}개 건너뜀, ${errorCount}개 오류. 라이브러리를 스캔하면 반영됩니다.`,
+        description: `${counts.join(", ")}. 라이브러리를 스캔하면 반영됩니다.`,
       });
     }
   };

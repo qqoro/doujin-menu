@@ -11,11 +11,19 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import ServerFolderDialog from "@/components/common/ServerFolderDialog.vue";
 import LibraryScanProgress from "@/components/feature/LibraryScanProgress.vue";
 import SettingItem from "@/components/feature/settings/SettingItem.vue";
 import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
+import { LANGUAGE_OPTIONS } from "@/lib/subscriptionQuery";
 import { Icon } from "@iconify/vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
@@ -45,6 +53,12 @@ const hideLibraryTags = ref(false);
 const jobStore = useJobStore();
 const infoGeneration = computed(() => jobStore.status.infoGeneration);
 const infoFilePattern = ref("\\((\\d+)\\)$");
+const findInfoByName = ref(false);
+const infoLookupLanguage = ref("korean");
+// 언어를 정하지 않으면 작가 한 명의 갤러리가 수백 개라 찾는 데 쓸 수 없다
+const INFO_LOOKUP_LANGUAGES = LANGUAGE_OPTIONS.filter(
+  (option) => option.value !== "all",
+);
 
 onMounted(async () => {
   const config = await ipcRenderer.invoke("get-config");
@@ -166,10 +180,10 @@ const onHideLibraryTagsChange = (value: boolean) => {
 
 // info.txt 파일 생성. 진행률과 완료 알림은 jobStore가 맡는다
 const generateMissingInfoFiles = async () => {
-  const result = await ipcRenderer.invoke(
-    "generate-missing-info-files",
-    infoFilePattern.value,
-  );
+  const result = await ipcRenderer.invoke("generate-missing-info-files", {
+    pattern: infoFilePattern.value,
+    lookupLanguage: findInfoByName.value ? infoLookupLanguage.value : null,
+  });
   if (!result.success) {
     toast.error(result.error || "알 수 없는 오류가 발생했습니다.");
   }
@@ -340,8 +354,8 @@ const generateMissingInfoFiles = async () => {
       <CardHeader>
         <CardTitle>info.txt 생성</CardTitle>
         <CardDescription
-          >info.txt 파일이 없는 폴더와 압축 파일을 찾아 이름 정규식 기반으로
-          파일을 생성합니다. 압축 파일은 그대로 두고 옆에
+          >info.txt 파일이 없는 폴더와 압축 파일을 찾아 히토미의 정보로 파일을
+          생성합니다. 압축 파일은 그대로 두고 옆에
           <code class="font-mono">파일명.cbz.info.txt</code>로
           만듭니다.</CardDescription
         >
@@ -360,9 +374,32 @@ const generateMissingInfoFiles = async () => {
           </p>
         </div>
         <SettingItem
+          label-for="find-info-by-name"
+          title="ID가 없는 책 찾기"
+          subtitle="정규식으로 ID를 얻지 못한 책은 이름의 작가와 제목, 표지로 찾습니다. 책 한 권에 요청이 여러 번 나가 오래 걸립니다."
+        >
+          <div class="flex items-center justify-end gap-3">
+            <Select v-if="findInfoByName" v-model="infoLookupLanguage">
+              <SelectTrigger class="w-28">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem
+                  v-for="option in INFO_LOOKUP_LANGUAGES"
+                  :key="option.value"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <Switch id="find-info-by-name" v-model="findInfoByName" />
+          </div>
+        </SettingItem>
+        <SettingItem
           label-for="generate-info-files"
           title="info.txt 생성"
-          subtitle="info.txt 파일이 없는 폴더와 압축 파일을 찾아 위 정규식을 기반으로 파일을 생성합니다."
+          subtitle="info.txt 파일이 없는 폴더와 압축 파일을 찾아 파일을 생성합니다."
         >
           <Button
             id="generate-info-files"
