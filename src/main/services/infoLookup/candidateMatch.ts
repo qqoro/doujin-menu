@@ -64,22 +64,20 @@ export const isSameCover = (a: string | null, b: string | null): boolean => {
 };
 
 /**
- * 제목이 맞은 후보들 가운데 이 책인 것을 하나 고른다. 못 고르면 null.
+ * 제목이 맞은 후보들 가운데 이 책인 것을 하나 고른다. 표지가 맞는 후보가 없으면 null.
  *
- * 표지가 맞는 후보가 하나면 그것이고, 같은 번역이 여러 번 올라와 여럿이면
- * 쪽수까지 같은 것이 하나일 때만 고른다.
+ * 표지가 맞는 후보가 여럿인 것은 같은 번역이 여러 번 올라온 경우라 어느 것을
+ * 골라도 작가와 태그가 거의 같다. 쪽수가 가장 가까운 것, 그것도 같으면 가장
+ * 나중에 올라온 것으로 정한다.
  */
 export const pickCandidate = (
   book: { pageCount: number; coverHash: string | null },
   candidates: readonly MatchCandidate[],
 ): number | null => {
-  const sameCover = candidates.filter((candidate) =>
-    isSameCover(book.coverHash, candidate.coverHash),
-  );
-  if (sameCover.length === 1) return sameCover[0].id;
-
-  const samePages = sameCover.filter(
-    (candidate) => candidate.pageCount === book.pageCount,
-  );
-  return samePages.length === 1 ? samePages[0].id : null;
+  const pageGap = (candidate: MatchCandidate) =>
+    Math.abs(candidate.pageCount - book.pageCount);
+  const [best] = candidates
+    .filter((candidate) => isSameCover(book.coverHash, candidate.coverHash))
+    .sort((a, b) => pageGap(a) - pageGap(b) || b.id - a.id);
+  return best?.id ?? null;
 };

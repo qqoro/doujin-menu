@@ -71,12 +71,20 @@ describe("후보 고르기", () => {
     expect(pickCandidate(BOOK, candidates)).toBe(2);
   });
 
-  it("쪽수로도 갈리지 않으면 고르지 않는다", () => {
+  it("쪽수가 같은 것이 없으면 가장 가까운 것을 고른다", () => {
+    const candidates = [
+      { id: 1, pageCount: 40, coverHash: hashWithBits(1) },
+      { id: 2, pageCount: 30, coverHash: hashWithBits(2) },
+    ];
+    expect(pickCandidate(BOOK, candidates)).toBe(2);
+  });
+
+  it("쪽수로도 갈리지 않으면 나중에 올라온 것을 고른다", () => {
     const candidates = [
       { id: 1, pageCount: 28, coverHash: hashWithBits(1) },
       { id: 2, pageCount: 28, coverHash: hashWithBits(2) },
     ];
-    expect(pickCandidate(BOOK, candidates)).toBeNull();
+    expect(pickCandidate(BOOK, candidates)).toBe(2);
   });
 
   it("제목과 쪽수가 맞아도 표지가 다르면 고르지 않는다", () => {

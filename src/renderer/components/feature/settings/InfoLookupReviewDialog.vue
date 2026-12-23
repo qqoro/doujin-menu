@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { buildCoverUrl } from "@/lib/bookCard";
+import { toMediaUrl } from "@/lib/mediaUrl";
 import { Icon } from "@iconify/vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
@@ -29,6 +30,8 @@ const { data: pending } = useQuery({
 
 const index = ref(0);
 const selectedId = ref<number | null>(null);
+// 표지만으로 못 가릴 때 안쪽 쪽을 나란히 넘겨 본다
+const pageIndex = ref(0);
 const isSaving = ref(false);
 
 const total = computed(() => pending.value?.length ?? 0);
@@ -42,8 +45,32 @@ watch(
   () => current.value?.path,
   () => {
     selectedId.value = null;
+    pageIndex.value = 0;
   },
 );
+
+const lastPageIndex = computed(() =>
+  current.value
+    ? Math.max(
+        current.value.pageCount,
+        ...current.value.candidates.map((candidate) => candidate.pageCount),
+      ) - 1
+    : 0,
+);
+const turnPage = (step: number) => {
+  pageIndex.value = Math.min(
+    Math.max(pageIndex.value + step, 0),
+    lastPageIndex.value,
+  );
+};
+const bookImageUrl = computed(() => {
+  const book = current.value;
+  if (!book) return "";
+  if (pageIndex.value === 0) return buildCoverUrl(book.coverPath, 0);
+  return pageIndex.value < book.pageCount
+    ? toMediaUrl(`doujin-menu://${book.bookId}/${pageIndex.value}`)
+    : "";
+});
 
 const move = (step: number) => {
   index.value = Math.min(Math.max(index.value + step, 0), total.value - 1);
@@ -70,11 +97,14 @@ const resolve = async (galleryId: number | null) => {
 
 <template>
   <Dialog :open="props.open" @update:open="emit('update:open', $event)">
-    <DialogContent class="flex max-h-[90vh] flex-col sm:max-w-[860px]">
+    <DialogContent
+      class="flex max-h-[92vh] flex-col sm:max-w-[min(1400px,95vw)]"
+    >
       <DialogHeader>
         <DialogTitle>확인이 필요한 책</DialogTitle>
         <DialogDescription>
-          책과 같은 작품을 고르면 그 정보로 info.txt를 만듭니다.
+          책과 같은 작품을 고르면 그 정보로 info.txt를 만듭니다. 더블클릭하면
+          바로 저장합니다.
         </DialogDescription>
       </DialogHeader>
 
@@ -108,16 +138,46 @@ const resolve = async (galleryId: number | null) => {
           >
             <Icon icon="solar:alt-arrow-right-linear" class="h-4 w-4" />
           </Button>
+
+          <div class="ml-auto flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="앞쪽 보기"
+              :disabled="pageIndex === 0"
+              @click="turnPage(-1)"
+            >
+              <Icon icon="solar:double-alt-arrow-left-linear" class="h-4 w-4" />
+            </Button>
+            <span
+              id="info-lookup-page"
+              class="text-muted-foreground min-w-12 text-center text-sm tabular-nums"
+            >
+              {{ pageIndex + 1 }}쪽
+            </span>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="뒤쪽 보기"
+              :disabled="pageIndex >= lastPageIndex"
+              @click="turnPage(1)"
+            >
+              <Icon
+                icon="solar:double-alt-arrow-right-linear"
+                class="h-4 w-4"
+              />
+            </Button>
+          </div>
         </div>
 
         <!-- 스크롤 영역과 격자를 한 요소에 두면 넘칠 때 행 높이가 줄어 표지가 눌린다 -->
         <div class="min-h-0 flex-1 overflow-y-auto pr-1">
           <div
-            class="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3"
+            class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(240px,1fr))]"
           >
             <CoverCardShell
               class="cursor-default"
-              :cover-url="buildCoverUrl(current.coverPath, 0)"
+              :cover-url="bookImageUrl"
               :alt="current.title"
             >
               <template #badges>
@@ -141,7 +201,9 @@ const resolve = async (galleryId: number | null) => {
               :key="candidate.id"
               :candidate="candidate"
               :selected="selectedId === candidate.id"
+              :page-index="pageIndex"
               @select="selectedId = candidate.id"
+              @confirm="resolve(candidate.id)"
             />
           </div>
         </div>

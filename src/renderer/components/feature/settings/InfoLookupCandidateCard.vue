@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Badge } from "@/components/ui/badge";
+import { remotePageUrl } from "@/lib/remotePage";
 import { loadTempThumbnail, peekTempThumbnail } from "@/lib/tempThumbnailCache";
 import { Icon } from "@iconify/vue";
 import type { InfoLookupCandidate } from "@/../types/ipc";
@@ -9,9 +10,11 @@ import CoverCardShell from "../parts/CoverCardShell.vue";
 const props = defineProps<{
   candidate: InfoLookupCandidate;
   selected: boolean;
+  /** 보여 줄 쪽(0부터). 0은 표지 썸네일이다 */
+  pageIndex: number;
 }>();
 
-const emit = defineEmits<{ select: [] }>();
+const emit = defineEmits<{ select: []; confirm: [] }>();
 
 // 히토미 썸네일은 레퍼러가 필요해 메인이 받아 둔 파일 주소로 바꿔 쓴다
 const coverUrl = ref("");
@@ -30,6 +33,13 @@ watch(
   { immediate: true },
 );
 
+const imageUrl = computed(() => {
+  if (props.pageIndex === 0) return coverUrl.value;
+  return props.pageIndex < props.candidate.pageCount
+    ? remotePageUrl(props.candidate.id, props.pageIndex)
+    : "";
+});
+
 const meta = computed(() =>
   [`${props.candidate.pageCount}쪽`, props.candidate.language]
     .filter(Boolean)
@@ -39,10 +49,11 @@ const meta = computed(() =>
 
 <template>
   <CoverCardShell
-    :cover-url="coverUrl"
+    :cover-url="imageUrl"
     :alt="candidate.title"
     :is-focused="selected"
     @click="emit('select')"
+    @dblclick="emit('confirm')"
   >
     <template #badges>
       <Badge

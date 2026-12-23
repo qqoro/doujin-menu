@@ -122,10 +122,10 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
     ]);
   });
 
-  it("표지가 맞는 후보가 여럿이라 못 고르면 전부 후보로 돌려준다", async () => {
+  it("표지가 맞는 후보가 여럿이면 쪽수가 가까운 것으로 확정한다", async () => {
     byCreator["artist:foo language:korean"] = [
-      gallery(1, "Natsu no Hon", 30),
-      gallery(2, "Natsu no Hon", 31),
+      gallery(1, "Natsu no Hon", 33),
+      gallery(2, "Natsu no Hon", 30),
       gallery(3, "Fuyu no Hon", 28),
     ];
     thumbnails[1] = SAME;
@@ -133,11 +133,7 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
 
     const found = await createGalleryFinder("korean").find(BOOK);
 
-    expect(found.matched).toBeNull();
-    expect(found.candidates.map((c) => [c.gallery.id, c.sameCover])).toEqual([
-      [1, true],
-      [2, true],
-    ]);
+    expect(found.matched?.id).toBe(2);
   });
 
   it("작가를 찾지 못하면 후보도 없다", async () => {
