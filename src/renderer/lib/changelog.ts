@@ -15,6 +15,20 @@ export interface Changelog {
  */
 export const changelogData: Changelog[] = [
   {
+    version: "1.33.0-beta.2",
+    changes: [
+      {
+        type: "fix",
+        title: "🐛 버그 수정",
+        items: [
+          "브라우저로 접속하면 변경 사항 창이 새로고침할 때마다 다시 뜨던 문제 수정.",
+          "서버 접속에서 중복 정리 화면의 표지 일부가 깨져 보이던 문제 수정.",
+          "브라우저 탭에 아이콘이 나오지 않던 문제 수정.",
+        ],
+      },
+    ],
+  },
+  {
     version: "1.33.0-beta.1",
     changes: [
       {
