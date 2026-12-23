@@ -444,7 +444,7 @@ export interface IpcChannels {
     response: {
       success: boolean;
       data?: { bookCount: number; lastScanned: string | null };
-      error?: unknown;
+      error?: string;
     };
   };
   "get-next-book": {

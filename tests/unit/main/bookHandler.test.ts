@@ -1753,6 +1753,17 @@ describe("handleGetBooks - 통합 테스트", () => {
       expect(result.data).toEqual({ bookCount: 1, lastScanned: null });
     });
 
+    it("경로 없이 부르면 예외 대신 안내 메시지를 돌려준다", async () => {
+      const result = await handleGetLibraryFolderStats(
+        undefined as unknown as string,
+      );
+
+      expect(result).toEqual({
+        success: false,
+        error: "폴더 경로가 없습니다.",
+      });
+    });
+
     it("ID가 0이어도 null 반환", async () => {
       const result = await handleGetBook(0);
       expect(result).toBeNull();

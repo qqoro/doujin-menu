@@ -486,6 +486,9 @@ export const handleGetBookCurrentPage = async (bookId: number) => {
 };
 
 export const handleGetLibraryFolderStats = async (folderPath: string) => {
+  if (typeof folderPath !== "string" || !folderPath) {
+    return { success: false, error: "폴더 경로가 없습니다." };
+  }
   try {
     const counted = await db("Book")
       .where(whereUnderPath("path", folderPath))
@@ -504,7 +507,7 @@ export const handleGetLibraryFolderStats = async (folderPath: string) => {
     };
   } catch (error) {
     console.error(`Failed to get stats for folder ${folderPath}:`, error);
-    return { success: false, error };
+    return { success: false, error: (error as Error).message };
   }
 };
 
