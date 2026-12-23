@@ -37,9 +37,20 @@ const pairFromUrl = async (): Promise<string | undefined> => {
   return result.ok ? undefined : result.message;
 };
 
+// 앱이 꺼져 있을 때 뜨는 안내 페이지(offline.html)가 읽는다
+const rememberRuntimeMode = () => {
+  if (!IS_REMOTE) return;
+  try {
+    localStorage.setItem("dm-runtime", IS_SERVER ? "server" : "pc");
+  } catch {
+    // 저장소를 막아 둔 브라우저에서는 PC용 문구가 나온다
+  }
+};
+
 (async () => {
   // 접속 화면이 코드를 물을지 비밀번호를 물을지가 여기서 정해진다
   await loadRuntimeMode(window.fetch.bind(window));
+  rememberRuntimeMode();
   // 서버에는 QR로 넘겨받는 연결 코드가 없다
   const pairError = IS_REMOTE && !IS_SERVER ? await pairFromUrl() : undefined;
 

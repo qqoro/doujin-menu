@@ -59,12 +59,25 @@
   <body>
     <main>
       <img src="./pwa/icon-192.png" alt="" />
-      <h1>PC에서 동인메뉴판이 꺼져 있습니다</h1>
-      <p>
+      <h1 id="title">PC에서 동인메뉴판이 꺼져 있습니다</h1>
+      <p id="detail">
         PC에서 동인메뉴판을 켜고, 모바일 페이지에서 '모바일 접속'이 켜져 있는지
         확인한 뒤 다시 시도하세요.
       </p>
       <button type="button" onclick="location.reload()">다시 시도</button>
     </main>
+    <script>
+      // 앱이 마지막으로 떴을 때 남긴 표시로 서버에 붙던 화면인지 안다
+      var isServer = false;
+      try {
+        isServer = localStorage.getItem("dm-runtime") === "server";
+      } catch (e) {}
+      if (isServer) {
+        document.getElementById("title").textContent =
+          "서버가 응답하지 않습니다";
+        document.getElementById("detail").textContent =
+          "서버가 꺼져 있거나 다시 시작하는 중입니다. 잠시 뒤 다시 시도하세요.";
+      }
+    </script>
   </body>
 </html>
