@@ -15,6 +15,35 @@ export interface Changelog {
  */
 export const changelogData: Changelog[] = [
   {
+    version: "1.33.0-beta.1",
+    changes: [
+      {
+        type: "feature",
+        title: "✨ 새로운 기능",
+        items: [
+          "PC 앱 없이 NAS나 서버에서 실행하는 서버 버전이 추가되었습니다. Docker 이미지로 받아 브라우저에서 접속합니다.",
+        ],
+      },
+      {
+        type: "feature",
+        title: "✨ 기능 개선",
+        items: [
+          "라이브러리 스캔과 info.txt 생성 진행 상황이 새로고침하거나 휴대폰으로 접속해도 그대로 보입니다.",
+          "라이브러리 폴더를 추가하면 바로 스캔합니다. 스캔 중에 다른 폴더를 요청하면 이어서 진행합니다.",
+          "책이 있던 폴더가 비어 있으면 책을 지우지 않고 오프라인으로 표시합니다.",
+        ],
+      },
+      {
+        type: "fix",
+        title: "🐛 버그 수정",
+        items: [
+          "일부 오류가 로그 파일에 남지 않던 문제 수정.",
+          "ExHentai 쿠키를 새로 저장해도 이전 인증 정보가 남던 문제 수정.",
+        ],
+      },
+    ],
+  },
+  {
     version: "1.32.0",
     changes: [
       {
