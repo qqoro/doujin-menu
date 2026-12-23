@@ -18,6 +18,7 @@ import {
   type PendingLookup,
 } from "../services/infoLookup/pendingStore.js";
 import { startJob, type JobContext } from "../services/jobRegistry.js";
+import { isPathUnder } from "../utils/libraryPath.js";
 import { zipHasEntry } from "../utils/zipPages.js";
 import {
   fileMtimeOrNull,
@@ -113,6 +114,7 @@ export function handleGenerateMissingInfoFiles({
       requestScan(libraryFolders);
       await whenScanIdle();
       const result = await generateMissingInfoFiles(
+        libraryFolders,
         regex,
         ctx,
         lookupLanguage ? createGalleryFinder(lookupLanguage) : undefined,
@@ -126,6 +128,7 @@ export function handleGenerateMissingInfoFiles({
 
 /** ID가 없는 책들에 info.txt를 만든다. finder가 없으면 이름의 ID로만 만든다 */
 export async function generateMissingInfoFiles(
+  libraryFolders: readonly string[],
   regex: RegExp,
   ctx: JobContext<"infoGeneration">,
   finder?: GalleryFinder,
@@ -146,7 +149,12 @@ export async function generateMissingInfoFiles(
     .whereNull("hitomi_id")
     .select("path", "page_count", "cover_hash", "is_offline");
   const targets = rows
-    .filter((row) => !row.is_offline)
+    // 라이브러리에서 뺀 폴더의 책이 DB에 남아 있어도 그쪽에는 쓰지 않는다
+    .filter(
+      (row) =>
+        !row.is_offline &&
+        libraryFolders.some((folder) => isPathUnder(row.path, folder)),
+    )
     .map((row) => ({
       itemPath: row.path,
       isArchive: isArchivePath(row.path),

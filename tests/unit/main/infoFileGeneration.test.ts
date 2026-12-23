@@ -75,7 +75,12 @@ import { resetPendingLookupsForTest } from "../../../src/main/services/infoLooku
 const PATTERN = String.raw`\((\d+)\)$`;
 const update = vi.fn();
 const generate = (finder?: GalleryFinder) =>
-  generateMissingInfoFiles(new RegExp(PATTERN), { update }, finder);
+  generateMissingInfoFiles(
+    libraryFolders,
+    new RegExp(PATTERN),
+    { update },
+    finder,
+  );
 
 /** ID가 없는 책으로 스캔돼 있는 것처럼 DB에 올린다 */
 const addBook = (bookPath: string, extra: Record<string, unknown> = {}) => {
@@ -388,6 +393,17 @@ describe("info.txt 일괄 생성", () => {
 
       expect(find).not.toHaveBeenCalled();
       expect(result).toMatchObject({ notFoundCount: 0, skippedCount: 0 });
+    });
+
+    it("라이브러리 폴더 밖의 책은 대상에서 뺀다", async () => {
+      addBook(
+        path.join(os.tmpdir(), "outside-library", "foo-Natsu no Hon.cbz"),
+      );
+
+      const result = await generate(finder);
+
+      expect(find).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ notFoundCount: 0, errorCount: 0 });
     });
 
     it("진행률의 전체 수는 ID가 없는 책의 수다", async () => {
