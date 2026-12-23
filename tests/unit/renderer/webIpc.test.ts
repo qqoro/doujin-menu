@@ -114,6 +114,32 @@ describe("createWebIpcRenderer", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("전체 화면 채널은 서버에 보내지 않고 브라우저 전체 화면으로 처리한다", async () => {
+    const fullscreen = {
+      isActive: vi.fn(() => true),
+      set: vi.fn(),
+      toggle: vi.fn(),
+    };
+    const ipc = createWebIpcRenderer({
+      fetch: fetchMock as unknown as typeof fetch,
+      EventSource: FakeEventSource as unknown as new (
+        url: string,
+      ) => EventSource,
+      clientId: "c1",
+      openUrl,
+      navigate,
+      fullscreen,
+    });
+
+    ipc.send("set-fullscreen-window", true);
+    ipc.send("fullscreen-toggle-window");
+
+    expect(fullscreen.set).toHaveBeenCalledWith(true);
+    expect(fullscreen.toggle).toHaveBeenCalledTimes(1);
+    await expect(ipc.invoke("is-fullscreen-window")).resolves.toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("구독은 EventSource 하나로 받고 채널별 리스너에만 전달한다", () => {
     const ipc = create();
     const onBooks = vi.fn();

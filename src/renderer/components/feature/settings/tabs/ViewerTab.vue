@@ -43,6 +43,8 @@ const viewerHideNavigationOverlay = ref(false);
 const viewerHidePageNumber = ref(false);
 const viewerHideToast = ref(false);
 const viewerOpenInFullscreen = ref(false);
+// iPhone Safari처럼 페이지 전체 화면이 없는 브라우저
+const canFullscreen = !IS_REMOTE || document.fullscreenEnabled;
 const externalImageViewerPath = ref("");
 const externalArchiveViewerPath = ref("");
 
@@ -284,6 +286,7 @@ const onClearExternalArchiveViewer = async () => {
         />
       </SettingItem>
       <SettingItem
+        v-if="canFullscreen"
         label-for="open-in-fullscreen"
         title="뷰어 진입 시 전체 화면"
         subtitle="만화책을 열 때 자동으로 전체 화면 모드로 진입합니다. (F11 또는 휠 클릭으로 전환 가능)"

@@ -1,4 +1,5 @@
 import type { TypedIpcRenderer } from "../../types/ipc";
+import type { WebFullscreen } from "./webFullscreen";
 
 export interface WebIpcDeps {
   fetch: typeof fetch;
@@ -6,6 +7,8 @@ export interface WebIpcDeps {
   clientId: string;
   openUrl(url: string): void;
   navigate(path: string): void;
+  /** Electron 창의 전체 화면 채널을 브라우저에서 대신한다 */
+  fullscreen?: WebFullscreen;
   /** 끊겼던 이벤트 연결이 다시 열렸을 때. 그 사이 놓친 변경을 다시 불러오게 한다 */
   onReconnect?(): void;
   /** PC에서 이 기기를 해제했거나 페어링이 안 된 상태 */
@@ -25,7 +28,6 @@ const RECONNECT_DELAY_MS = 3000;
  * 부르므로 웹 요청으로 보내지 않고 여기서 답한다.
  */
 export const LOCAL_INVOKE_RESPONSES: Readonly<Record<string, unknown>> = {
-  "is-fullscreen-window": false,
   "is-new-window": false,
   "get-window-maximized-state": false,
 };
@@ -96,6 +98,9 @@ export function createWebIpcRenderer(deps: WebIpcDeps): TypedIpcRenderer {
   };
 
   const invoke = async (channel: string, ...args: unknown[]) => {
+    if (channel === "is-fullscreen-window") {
+      return deps.fullscreen?.isActive() ?? false;
+    }
     if (channel in LOCAL_INVOKE_RESPONSES) {
       return LOCAL_INVOKE_RESPONSES[channel];
     }
@@ -127,6 +132,9 @@ export function createWebIpcRenderer(deps: WebIpcDeps): TypedIpcRenderer {
   const send = (channel: string, ...args: unknown[]) => {
     if (channel === "open-external-link") deps.openUrl(String(args[0]));
     else if (channel === "open-new-window") deps.navigate(String(args[0]));
+    else if (channel === "set-fullscreen-window")
+      deps.fullscreen?.set(args[0] === true);
+    else if (channel === "fullscreen-toggle-window") deps.fullscreen?.toggle();
   };
 
   return {

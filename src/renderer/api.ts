@@ -3,6 +3,7 @@ import { webConnected } from "@/composables/useWebConnection";
 import { createClientId } from "@/lib/clientId";
 import { toCloneable } from "@/lib/ipcSafe";
 import { IS_REMOTE } from "@/lib/runtime";
+import { createWebFullscreen } from "@/lib/webFullscreen";
 import { createWebIpcRenderer } from "@/lib/webIpc";
 import type {
   SeriesMatchGrade,
@@ -39,6 +40,7 @@ const rawIpcRenderer: TypedIpcRenderer = IS_REMOTE
       navigate: (path) => {
         window.location.hash = `#${path}`;
       },
+      fullscreen: createWebFullscreen(document),
       onReconnect: () => window.dispatchEvent(new Event(WEB_RECONNECTED_EVENT)),
       onUnauthorized: () =>
         window.dispatchEvent(new Event(WEB_UNAUTHORIZED_EVENT)),
