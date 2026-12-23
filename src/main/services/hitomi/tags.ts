@@ -58,7 +58,7 @@ export const toNames = (tags: readonly Tag[]): string[] =>
  */
 const TAG_FETCH_TIMEOUT = 30_000;
 
-const withTimeout = <T>(
+export const withTimeout = <T>(
   promise: Promise<T>,
   timeout: number,
   message: string,
