@@ -110,37 +110,40 @@ const resolve = async (galleryId: number | null) => {
           </Button>
         </div>
 
-        <div
-          class="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(150px,1fr))] content-start gap-3 overflow-y-auto pr-1"
-        >
-          <CoverCardShell
-            class="cursor-default"
-            :cover-url="buildCoverUrl(current.coverPath, 0)"
-            :alt="current.title"
+        <!-- 스크롤 영역과 격자를 한 요소에 두면 넘칠 때 행 높이가 줄어 표지가 눌린다 -->
+        <div class="min-h-0 flex-1 overflow-y-auto pr-1">
+          <div
+            class="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3"
           >
-            <template #badges>
-              <Badge class="absolute top-2 right-2 z-40">내 책</Badge>
-            </template>
-            <template #overlay>
-              <p
-                class="line-clamp-2 text-[13px] leading-snug font-bold break-all [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]"
-                :title="current.title"
-              >
-                {{ current.title }}
-              </p>
-              <p class="mt-0.5 text-xs text-white/80 tabular-nums">
-                {{ current.pageCount }}쪽
-              </p>
-            </template>
-          </CoverCardShell>
+            <CoverCardShell
+              class="cursor-default"
+              :cover-url="buildCoverUrl(current.coverPath, 0)"
+              :alt="current.title"
+            >
+              <template #badges>
+                <Badge class="absolute top-2 right-2 z-40">내 책</Badge>
+              </template>
+              <template #overlay>
+                <p
+                  class="line-clamp-2 text-[13px] leading-snug font-bold break-all [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]"
+                  :title="current.title"
+                >
+                  {{ current.title }}
+                </p>
+                <p class="mt-0.5 text-xs text-white/80 tabular-nums">
+                  {{ current.pageCount }}쪽
+                </p>
+              </template>
+            </CoverCardShell>
 
-          <InfoLookupCandidateCard
-            v-for="candidate in current.candidates"
-            :key="candidate.id"
-            :candidate="candidate"
-            :selected="selectedId === candidate.id"
-            @select="selectedId = candidate.id"
-          />
+            <InfoLookupCandidateCard
+              v-for="candidate in current.candidates"
+              :key="candidate.id"
+              :candidate="candidate"
+              :selected="selectedId === candidate.id"
+              @select="selectedId = candidate.id"
+            />
+          </div>
         </div>
 
         <DialogFooter class="gap-2">
