@@ -12,7 +12,8 @@ const release = (tag: string) => ({
 });
 const stubFetch = (tag: string, status = 200) => {
   const fn = vi.fn(
-    async () => new Response(JSON.stringify(release(tag)), { status }),
+    async (_url: string) =>
+      new Response(JSON.stringify(release(tag)), { status }),
   );
   vi.stubGlobal("fetch", fn);
   return fn;
@@ -50,6 +51,52 @@ describe("최신 릴리스 확인", () => {
       success: false,
       error: "최신 릴리스 정보를 가져오지 못했습니다.",
     });
+  });
+});
+
+describe("시험판을 쓰는 중일 때", () => {
+  const stubList = (tags: string[]) => {
+    const fn = vi.fn(
+      async (_url: string) => new Response(JSON.stringify(tags.map(release))),
+    );
+    vi.stubGlobal("fetch", fn);
+    return fn;
+  };
+
+  it("다음 시험판을 알린다", async () => {
+    const fetchFn = stubList(["v1.33.0-beta.2", "v1.33.0-beta.1", "v1.32.0"]);
+
+    expect(await checkLatestRelease("1.33.0-beta.1")).toMatchObject({
+      result: { updateAvailable: true, version: "1.33.0-beta.2" },
+      githubReleasesUrl: "https://example.com/v1.33.0-beta.2",
+    });
+    expect(fetchFn.mock.calls[0][0]).not.toContain("/latest");
+  });
+
+  it("정식판이 나오면 시험판보다 정식판을 알린다", async () => {
+    // 목록 순서는 믿지 않는다. 가장 높은 버전을 고른다
+    stubList(["v1.33.0-beta.2", "v1.33.0", "v1.33.0-beta.1"]);
+
+    expect(await checkLatestRelease("1.33.0-beta.1")).toMatchObject({
+      result: { version: "1.33.0" },
+    });
+  });
+
+  it("더 새 릴리스가 없으면 새 버전이 없다", async () => {
+    stubList(["v1.33.0-beta.1", "v1.32.0", "버전-아님"]);
+
+    expect(await checkLatestRelease("1.33.0-beta.1")).toEqual({
+      success: true,
+      portable: true,
+    });
+  });
+
+  it("정식판 사용자는 시험판이 빠진 최신 릴리스만 본다", async () => {
+    const fetchFn = stubFetch("v1.32.0");
+
+    await checkLatestRelease("1.32.0");
+
+    expect(fetchFn.mock.calls[0][0]).toContain("/releases/latest");
   });
 });
 

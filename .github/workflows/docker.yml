@@ -20,7 +20,7 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
 
-      # 시험판(-alpha, -beta, -rc)은 그 버전 태그만 만들고 latest는 건드리지 않는다
+      # 시험판(-beta)은 그 버전 태그만 만들고 latest는 건드리지 않는다
       - name: Resolve image tags
         id: meta
         uses: docker/metadata-action@v6
