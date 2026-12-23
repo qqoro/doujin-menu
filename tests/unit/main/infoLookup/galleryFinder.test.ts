@@ -79,7 +79,7 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
 
     const found = await createGalleryFinder("korean").find(BOOK);
 
-    expect(found?.id).toBe(1);
+    expect(found.matched?.id).toBe(1);
   });
 
   it("제목이 맞는 후보의 썸네일만 받는다", async () => {
@@ -103,18 +103,48 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
 
     const found = await createGalleryFinder("korean").find(BOOK);
 
-    expect(found?.id).toBe(1);
+    expect(found.matched?.id).toBe(1);
   });
 
   it("제목이 맞아도 표지가 다르면 돌려주지 않는다", async () => {
     byCreator["artist:foo language:korean"] = [gallery(1, "Natsu no Hon", 28)];
     thumbnails[1] = OTHER;
 
-    expect(await createGalleryFinder("korean").find(BOOK)).toBeNull();
+    const found = await createGalleryFinder("korean").find(BOOK);
+
+    expect(found.matched).toBeNull();
+    expect(found.candidates).toMatchObject([
+      {
+        gallery: { id: 1 },
+        thumbnailUrl: "https://thumb.test/1",
+        sameCover: false,
+      },
+    ]);
   });
 
-  it("작가를 찾지 못하면 null", async () => {
-    expect(await createGalleryFinder("korean").find(BOOK)).toBeNull();
+  it("표지가 맞는 후보가 여럿이라 못 고르면 전부 후보로 돌려준다", async () => {
+    byCreator["artist:foo language:korean"] = [
+      gallery(1, "Natsu no Hon", 30),
+      gallery(2, "Natsu no Hon", 31),
+      gallery(3, "Fuyu no Hon", 28),
+    ];
+    thumbnails[1] = SAME;
+    thumbnails[2] = SAME;
+
+    const found = await createGalleryFinder("korean").find(BOOK);
+
+    expect(found.matched).toBeNull();
+    expect(found.candidates.map((c) => [c.gallery.id, c.sameCover])).toEqual([
+      [1, true],
+      [2, true],
+    ]);
+  });
+
+  it("작가를 찾지 못하면 후보도 없다", async () => {
+    expect(await createGalleryFinder("korean").find(BOOK)).toEqual({
+      matched: null,
+      candidates: [],
+    });
   });
 
   it("태그 이름으로 쓸 수 없는 작가는 요청 없이 넘어간다", async () => {
@@ -123,7 +153,7 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
       name: "작가-Natsu no Hon",
     });
 
-    expect(found).toBeNull();
+    expect(found.matched).toBeNull();
     expect(list).not.toHaveBeenCalled();
   });
 
@@ -133,7 +163,7 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
       coverHash: null,
     });
 
-    expect(found).toBeNull();
+    expect(found.matched).toBeNull();
     expect(list).not.toHaveBeenCalled();
   });
 
@@ -149,7 +179,7 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
     await finder.find(BOOK);
     const second = await finder.find({ ...BOOK, name: "foo-Fuyu no Hon" });
 
-    expect(second?.id).toBe(2);
+    expect(second.matched?.id).toBe(2);
     expect(list).toHaveBeenCalledTimes(1);
     expect(retrieve).toHaveBeenCalledTimes(2);
   });
@@ -161,7 +191,7 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
 
     const found = await createGalleryFinder("korean").find(BOOK);
 
-    expect(found?.id).toBe(1);
+    expect(found.matched?.id).toBe(1);
   });
 
   it("404가 아닌 실패는 던지고, 다음 시도에서 다시 요청한다", async () => {
@@ -171,6 +201,6 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
     const finder = createGalleryFinder("korean");
 
     await expect(finder.find(BOOK)).rejects.toThrow("socket hang up");
-    expect((await finder.find(BOOK))?.id).toBe(1);
+    expect((await finder.find(BOOK)).matched?.id).toBe(1);
   });
 });

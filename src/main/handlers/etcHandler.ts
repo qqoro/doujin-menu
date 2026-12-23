@@ -4,10 +4,19 @@ import path from "path";
 import db from "../db/index.js";
 import { hitomi } from "../services/hitomi/client.js";
 import { buildInfoContent } from "../services/hitomi/gallery.js";
+import type { InfoLookupPendingBook } from "../../types/ipc.js";
+import { scanFile } from "../services/bookScan/libraryScan.js";
 import {
   createGalleryFinder,
   type GalleryFinder,
 } from "../services/infoLookup/galleryFinder.js";
+import {
+  findPendingLookup,
+  listPendingLookups,
+  removePendingLookup,
+  replacePendingLookups,
+  type PendingLookup,
+} from "../services/infoLookup/pendingStore.js";
 import { startJob, type JobContext } from "../services/jobRegistry.js";
 import { toNativePath } from "../utils/libraryPath.js";
 import { zipHasEntry } from "../utils/zipPages.js";
@@ -16,6 +25,7 @@ import {
   fileMtimeOrNull,
   innerInfoPathFor,
   isArchivePath,
+  resolveInfoWriteTarget,
   sidecarPathFor,
 } from "../services/bookInfo/infoFile.js";
 import { ipc, log as console, platform } from "../platform/index.js";
@@ -142,6 +152,7 @@ export async function generateMissingInfoFiles(
 ) {
   let createdCount = 0;
   let notFoundCount = 0;
+  const pending: PendingLookup[] = [];
   let skippedCount = 0;
   let errorCount = 0;
   let processedCount = 0;
@@ -203,17 +214,36 @@ export async function generateMissingInfoFiles(
           skippedCount++;
         } else {
           try {
-            const gallery =
+            const found =
               galleryId !== null
-                ? await hitomi.galleries.retrieve(galleryId)
+                ? {
+                    matched: await hitomi.galleries.retrieve(galleryId),
+                    candidates: [],
+                  }
                 : await lookup!.finder.find({ name, ...book! });
-            if (gallery) {
+            if (found.matched) {
               const infoFilePath = target.isArchive
                 ? sidecarPathFor(target.itemPath)
                 : innerInfoPathFor(target.itemPath);
-              await fs.writeFile(infoFilePath, buildInfoContent(gallery));
+              await fs.writeFile(infoFilePath, buildInfoContent(found.matched));
               statusMessage = `생성 완료: ${displayName}`;
               createdCount++;
+            } else if (found.candidates.length > 0) {
+              pending.push({
+                path: toNativePath(target.itemPath),
+                candidates: found.candidates.map((candidate) => ({
+                  id: candidate.gallery.id,
+                  title: candidate.gallery.title.display,
+                  pageCount: candidate.gallery.files.length,
+                  language:
+                    candidate.gallery.language?.localName ||
+                    candidate.gallery.language?.name ||
+                    null,
+                  thumbnailUrl: candidate.thumbnailUrl,
+                  sameCover: candidate.sameCover,
+                })),
+              });
+              statusMessage = `확인 필요: ${displayName}`;
             } else {
               statusMessage = `못 찾음: ${displayName}`;
               notFoundCount++;
@@ -234,7 +264,86 @@ export async function generateMissingInfoFiles(
     ctx.update({ current: processedCount, message: statusMessage });
   }
 
-  return { createdCount, notFoundCount, skippedCount, errorCount };
+  if (lookup) replacePendingLookups(pending);
+
+  return {
+    createdCount,
+    pendingCount: pending.length,
+    notFoundCount,
+    skippedCount,
+    errorCount,
+  };
+}
+
+/** 사람이 골라야 하는 책. 그사이 지워졌거나 정보가 생긴 책은 뺀다 */
+export async function handleGetInfoLookupPending(): Promise<
+  InfoLookupPendingBook[]
+> {
+  const entries = listPendingLookups();
+  if (entries.length === 0) return [];
+
+  const rows: {
+    id: number;
+    path: string;
+    title: string;
+    cover_path: string | null;
+    page_count: number;
+  }[] = await db("Book")
+    .whereNull("hitomi_id")
+    .select("id", "path", "title", "cover_path", "page_count");
+  const books = new Map(rows.map((row) => [row.path, row]));
+
+  return entries.flatMap((entry) => {
+    const book = books.get(entry.path);
+    return book
+      ? [
+          {
+            bookId: book.id,
+            path: book.path,
+            title: book.title,
+            coverPath: book.cover_path,
+            pageCount: book.page_count,
+            candidates: entry.candidates,
+          },
+        ]
+      : [];
+  });
+}
+
+/**
+ * 고른 갤러리로 info.txt를 쓰고 그 책을 다시 읽는다.
+ *
+ * 목록에 있는 책과 그 후보만 받는다. 경로와 번호를 그대로 믿으면 로그인한
+ * 브라우저가 서버의 아무 경로에나 파일을 쓸 수 있다.
+ */
+export async function handleResolveInfoLookup({
+  path: bookPath,
+  galleryId,
+}: {
+  path: string;
+  galleryId: number | null;
+}) {
+  try {
+    const entry = findPendingLookup(bookPath);
+    if (!entry) return { success: false, error: "목록에 없는 책입니다." };
+    if (galleryId === null) {
+      removePendingLookup(bookPath, true);
+      return { success: true };
+    }
+    if (!entry.candidates.some((candidate) => candidate.id === galleryId)) {
+      return { success: false, error: "이 책의 후보가 아닙니다." };
+    }
+
+    const gallery = await hitomi.galleries.retrieve(galleryId);
+    const target = await resolveInfoWriteTarget(bookPath);
+    await fs.writeFile(target.path, buildInfoContent(gallery), "utf-8");
+    await scanFile(bookPath);
+    removePendingLookup(bookPath);
+    return { success: true };
+  } catch (error) {
+    console.error(`info.txt 후보 저장 오류 (${bookPath}):`, error);
+    return { success: false, error: (error as Error).message };
+  }
 }
 
 /**
@@ -289,6 +398,10 @@ export function registerEtcHandlers() {
     }
   });
 
+  ipc.handle("get-info-lookup-pending", () => handleGetInfoLookupPending());
+  ipc.handle("resolve-info-lookup", (_event, request) =>
+    handleResolveInfoLookup(request),
+  );
   ipc.handle("generate-missing-info-files", (_event, request) =>
     handleGenerateMissingInfoFiles(request),
   );

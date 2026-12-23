@@ -109,10 +109,16 @@ export const useJobStore = defineStore("job", () => {
     if (finished.kind === "scan") {
       showScanResult(finished.result);
     } else if (finished.kind === "infoGeneration") {
-      const { createdCount, notFoundCount, skippedCount, errorCount } =
-        finished.result;
+      const {
+        createdCount,
+        pendingCount,
+        notFoundCount,
+        skippedCount,
+        errorCount,
+      } = finished.result;
       const counts = [
         `${createdCount}개 생성`,
+        ...(pendingCount > 0 ? [`${pendingCount}개 확인 필요`] : []),
         ...(notFoundCount > 0 ? [`${notFoundCount}개 못 찾음`] : []),
         `${skippedCount}개 건너뜀`,
         `${errorCount}개 오류`,

@@ -52,6 +52,17 @@ export interface MatchCandidate {
   coverHash: string | null;
 }
 
+/** 두 표지 해시가 같은 그림인지. 한쪽이라도 없으면 아니다 */
+export const isSameCover = (a: string | null, b: string | null): boolean => {
+  const first = a ? hexToBytes(a) : null;
+  const second = b ? hexToBytes(b) : null;
+  return (
+    first !== null &&
+    second !== null &&
+    hammingDistance(first, second) <= LOOKUP_HAMMING_THRESHOLD
+  );
+};
+
 /**
  * 제목이 맞은 후보들 가운데 이 책인 것을 하나 고른다. 못 고르면 null.
  *
@@ -62,16 +73,9 @@ export const pickCandidate = (
   book: { pageCount: number; coverHash: string | null },
   candidates: readonly MatchCandidate[],
 ): number | null => {
-  const bookHash = book.coverHash ? hexToBytes(book.coverHash) : null;
-  if (!bookHash) return null;
-
-  const sameCover = candidates.filter((candidate) => {
-    const hash = candidate.coverHash ? hexToBytes(candidate.coverHash) : null;
-    return (
-      hash !== null &&
-      hammingDistance(bookHash, hash) <= LOOKUP_HAMMING_THRESHOLD
-    );
-  });
+  const sameCover = candidates.filter((candidate) =>
+    isSameCover(book.coverHash, candidate.coverHash),
+  );
   if (sameCover.length === 1) return sameCover[0].id;
 
   const samePages = sameCover.filter(

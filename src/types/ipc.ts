@@ -1150,6 +1150,15 @@ export interface IpcChannels {
     request: void;
     response: { success: boolean; error?: string };
   };
+  "get-info-lookup-pending": {
+    request: void;
+    response: InfoLookupPendingBook[];
+  };
+  "resolve-info-lookup": {
+    /** galleryId가 null이면 후보 중에 없다는 뜻으로, 목록에서만 뺀다 */
+    request: { path: string; galleryId: number | null };
+    response: { success: boolean; error?: string };
+  };
   "generate-missing-info-files": {
     request: {
       /** 이름에서 갤러리 ID를 뽑는 정규식. 첫 캡처 그룹이 ID */
@@ -1242,6 +1251,26 @@ export interface DownloadProgressEvent {
   error?: string;
 }
 
+/** info.txt 생성에서 확정하지 못한 책의 후보 갤러리 하나 */
+export interface InfoLookupCandidate {
+  id: number;
+  title: string;
+  pageCount: number;
+  language: string | null;
+  thumbnailUrl: string;
+  /** 표지가 책과 같은 그림으로 판정됐는지 */
+  sameCover: boolean;
+}
+
+export interface InfoLookupPendingBook {
+  bookId: number;
+  path: string;
+  title: string;
+  coverPath: string | null;
+  pageCount: number;
+  candidates: InfoLookupCandidate[];
+}
+
 // 백그라운드 작업. 상태는 메인 프로세스(services/jobRegistry.ts)가 들고 있고
 // 화면은 get-job-status로 받아 온 뒤 job-status-changed로 갱신한다
 export type JobKind = "scan" | "infoGeneration" | "coverHash";
@@ -1285,7 +1314,9 @@ export interface JobResults {
   scan: ScanJobResult;
   infoGeneration: {
     createdCount: number;
-    /** 작가·제목·표지로 찾았지만 확정하지 못한 책 */
+    /** 후보는 있지만 확정하지 못해 사람이 골라야 하는 책 */
+    pendingCount: number;
+    /** 작가·제목으로 찾았지만 후보가 없는 책 */
     notFoundCount: number;
     skippedCount: number;
     errorCount: number;

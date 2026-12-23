@@ -21,6 +21,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import ServerFolderDialog from "@/components/common/ServerFolderDialog.vue";
 import LibraryScanProgress from "@/components/feature/LibraryScanProgress.vue";
+import InfoLookupReviewDialog from "@/components/feature/settings/InfoLookupReviewDialog.vue";
 import SettingItem from "@/components/feature/settings/SettingItem.vue";
 import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
 import { LANGUAGE_OPTIONS } from "@/lib/subscriptionQuery";
@@ -29,7 +30,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { ipcRenderer } from "@/api";
 import { useJobStore } from "@/store/jobStore";
-import { useQueryClient } from "@tanstack/vue-query";
+import { useQuery, useQueryClient } from "@tanstack/vue-query";
 
 interface LibraryFolder {
   path: string;
@@ -177,6 +178,16 @@ const onHideLibraryTagsChange = (value: boolean) => {
   hideLibraryTags.value = value;
   saveConfig("hideLibraryTags", value);
 };
+
+const isInfoLookupReviewOpen = ref(false);
+const { data: infoLookupPending } = useQuery({
+  queryKey: ["info-lookup-pending"],
+  queryFn: () => ipcRenderer.invoke("get-info-lookup-pending"),
+});
+watch(
+  () => jobStore.lastFinished.infoGeneration,
+  () => queryClient.invalidateQueries({ queryKey: ["info-lookup-pending"] }),
+);
 
 // info.txt 파일 생성. 진행률과 완료 알림은 jobStore가 맡는다
 const generateMissingInfoFiles = async () => {
@@ -416,6 +427,21 @@ const generateMissingInfoFiles = async () => {
             생성 시작
           </Button>
         </SettingItem>
+        <SettingItem
+          v-if="infoLookupPending?.length"
+          label-for="review-info-lookup"
+          title="확인이 필요한 책"
+          :subtitle="`후보 중에 확정하지 못한 책이 ${infoLookupPending.length}권 있습니다.`"
+        >
+          <Button
+            id="review-info-lookup"
+            variant="outline"
+            class="justify-self-end"
+            @click="isInfoLookupReviewOpen = true"
+          >
+            확인하기
+          </Button>
+        </SettingItem>
         <div v-if="infoGeneration" class="space-y-2 pt-4">
           <div class="text-muted-foreground flex justify-between text-sm">
             <span>진행률</span>
@@ -437,5 +463,6 @@ const generateMissingInfoFiles = async () => {
         </div>
       </CardContent>
     </Card>
+    <InfoLookupReviewDialog v-model:open="isInfoLookupReviewOpen" />
   </div>
 </template>

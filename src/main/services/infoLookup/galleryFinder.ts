@@ -5,7 +5,7 @@ import { hitomi } from "../hitomi/client.js";
 import { resolveThumbnailUrl } from "../hitomi/gallery.js";
 import { parseTags, withTimeout } from "../hitomi/tags.js";
 import { parseBookName } from "./bookName.js";
-import { pickCandidate, titlesMatch } from "./candidateMatch.js";
+import { isSameCover, pickCandidate, titlesMatch } from "./candidateMatch.js";
 
 export interface LookupBook {
   /** 확장자를 뺀 파일명 또는 폴더명 */
@@ -14,10 +14,24 @@ export interface LookupBook {
   coverHash: string | null;
 }
 
-export interface GalleryFinder {
-  /** 이 책의 갤러리. 확정하지 못하면 null */
-  find(book: LookupBook): Promise<Gallery | null>;
+export interface LookupCandidate {
+  gallery: Gallery;
+  thumbnailUrl: string;
+  sameCover: boolean;
 }
+
+export interface LookupResult {
+  /** 확정한 갤러리. 확정하지 못하면 null */
+  matched: Gallery | null;
+  /** 확정하지 못했을 때 사람이 고를 후보. 제목이 맞은 갤러리들이다 */
+  candidates: LookupCandidate[];
+}
+
+export interface GalleryFinder {
+  find(book: LookupBook): Promise<LookupResult>;
+}
+
+const NOTHING: LookupResult = { matched: null, candidates: [] };
 
 const REQUEST_TIMEOUT = 30_000;
 const CONCURRENCY = 4;
@@ -127,9 +141,9 @@ export const createGalleryFinder = (language: string): GalleryFinder => {
       }),
     );
 
-  const find = async (book: LookupBook): Promise<Gallery | null> => {
+  const find = async (book: LookupBook): Promise<LookupResult> => {
     const { creators, titles } = parseBookName(book.name);
-    if (!book.coverHash || titles.length === 0) return null;
+    if (!book.coverHash || titles.length === 0) return NOTHING;
 
     for (const creator of creators) {
       const ids = await cached(idsByCreator, creator, () =>
@@ -142,18 +156,31 @@ export const createGalleryFinder = (language: string): GalleryFinder => {
         (gallery): gallery is Gallery =>
           gallery !== null && titlesMatch(titles, gallery.title.display),
       );
-      const candidates = await Promise.all(
+      const hashed = await Promise.all(
         titled.map(async (gallery) => ({
+          gallery,
           id: gallery.id,
           pageCount: gallery.files.length,
           coverHash: await getCoverHash(gallery),
         })),
       );
 
-      const pickedId = pickCandidate(book, candidates);
-      return titled.find((gallery) => gallery.id === pickedId) ?? null;
+      const pickedId = pickCandidate(book, hashed);
+      const matched = titled.find((gallery) => gallery.id === pickedId);
+      if (matched) return { matched, candidates: [] };
+
+      return {
+        matched: null,
+        candidates: await Promise.all(
+          hashed.map(async ({ gallery, coverHash }) => ({
+            gallery,
+            thumbnailUrl: await resolveThumbnailUrl(gallery),
+            sameCover: isSameCover(book.coverHash, coverHash),
+          })),
+        ),
+      };
     }
-    return null;
+    return NOTHING;
   };
 
   return { find };
