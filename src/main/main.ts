@@ -15,7 +15,7 @@ import {
   registerConfigHandlers,
 } from "./handlers/configHandler.js";
 import { registerDirectoryHandlers } from "./handlers/directoryHandler.js";
-import { scanDirectory } from "./services/bookScan/libraryScan.js";
+import { requestScan } from "./services/bookScan/scanJob.js";
 import { registerDownloaderHandlers } from "./handlers/downloaderHandler.js";
 import {
   initializeDownloadQueue,
@@ -38,7 +38,7 @@ import {
   startSubscriptionPollingIfEnabled,
 } from "./handlers/subscriptionHandler.js";
 import { registerUpdaterHandlers } from "./updater.js";
-import { broadcastWeb, sendTo } from "./utils/broadcast.js";
+import { sendTo } from "./utils/broadcast.js";
 import { pruneTempThumbnails } from "./utils/tempThumbnails.js";
 import { registerDesktopDialogHandlers } from "./desktop/dialogHandlers.js";
 import { openExternalIfAllowed } from "./desktop/externalLink.js";
@@ -96,8 +96,6 @@ const viewerWindows = new Set<BrowserWindow>();
 // 최초 부팅 시 시리즈 감지를 1회만 실행했는지 추적 (새로고침 시 재실행 방지)
 let hasRunInitialSeriesDetection = false;
 
-// 최초 부팅 시 라이브러리 자동 스캔을 1회만 실행했는지 추적 (새로고침 시 재실행 방지)
-let hasRunInitialLibraryScan = false;
 let hasStartedSubscriptionPolling = false;
 
 function createViewerWindow(fromUrl: string) {
@@ -371,31 +369,10 @@ app.whenReady().then(async () => {
     }
   });
 
-  // 앱 시작 시 라이브러리 자동 스캔 (비동기로 실행하여 UI 로딩 차단 방지)
+  // 화면을 기다리지 않는다. 늦게 뜬 화면은 get-job-status로 진행 상태를 받아 간다
   const config = configStore.store;
   if (config.autoLoadLibrary) {
-    const libraryFolders = config.libraryFolders || [];
-
-    // 렌더러가 진행 배너 리스너를 등록한 뒤 스캔을 시작한다.
-    // 증분 스캔(②)으로 스캔이 매우 빨라 렌더러 준비 전에 끝나면 배너 이벤트를
-    // 놓치므로, renderer-ready 신호를 받은 시점부터 스캔을 돌린다.
-    ipcMain.on("renderer-ready", () => {
-      // 새로고침(Ctrl+R) 시 renderer-ready가 재전송되어도 최초 1회만 스캔하도록 가드
-      if (hasRunInitialLibraryScan) return;
-      hasRunInitialLibraryScan = true;
-
-      // 스캔을 백그라운드에서 비동기로 실행 (UI 로딩을 차단하지 않음)
-      Promise.resolve().then(async () => {
-        for (const folderPath of libraryFolders) {
-          console.log(`[Main] Auto-scanning library folder: ${folderPath}`);
-          await scanDirectory(folderPath);
-        }
-
-        // 스캔 완료 후 UI에 알림
-        sendTo(mainWindow.webContents, "library-scan-completed");
-        broadcastWeb("library-scan-completed");
-      });
-    });
+    requestScan(config.libraryFolders || []);
   }
 
   // 구독 신작 확인 시작.

@@ -3,7 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import { hitomi } from "../services/hitomi/client.js";
 import { buildInfoContent } from "../services/hitomi/gallery.js";
-import { sendTo } from "../utils/broadcast.js";
+import { startJob, type JobContext } from "../services/jobRegistry.js";
 import { zipHasEntry } from "../utils/zipPages.js";
 import { IGNORED_GLOBS } from "../utils/systemFolders.js";
 import {
@@ -12,12 +12,7 @@ import {
   isArchivePath,
   sidecarPathFor,
 } from "../services/bookInfo/infoFile.js";
-import {
-  ipc,
-  log as console,
-  platform,
-  type InvokeEvent,
-} from "../platform/index.js";
+import { ipc, log as console, platform } from "../platform/index.js";
 import { store as configStore } from "./configHandler.js";
 
 export async function getDirSize(dirPath: string): Promise<number> {
@@ -72,17 +67,11 @@ async function hasInfoFile({ itemPath, isArchive }: InfoTarget) {
     : (await fileMtimeOrNull(innerInfoPathFor(itemPath))) !== null;
 }
 
-export async function handleGenerateMissingInfoFiles(
-  event: InvokeEvent,
-  pattern: string,
-) {
+/** info.txt 일괄 생성을 시작한다. 이미 돌고 있으면 새로 시작하지 않는다 */
+export function handleGenerateMissingInfoFiles(pattern: string) {
   const libraryFolders = configStore.get("libraryFolders", []);
   if (!libraryFolders.length) {
-    return {
-      success: true,
-      data: { createdCount: 0, skippedCount: 0, errorCount: 0 },
-      message: "라이브러리 폴더가 설정되지 않았습니다.",
-    };
+    return { success: false, error: "라이브러리 폴더가 설정되지 않았습니다." };
   }
 
   let regex: RegExp;
@@ -92,10 +81,22 @@ export async function handleGenerateMissingInfoFiles(
     return {
       success: false,
       error: `잘못된 정규식입니다: ${(e as Error).message}`,
-      data: { createdCount: 0, skippedCount: 0, errorCount: 0 },
     };
   }
 
+  startJob(
+    "infoGeneration",
+    { total: 0, current: 0, message: "대상을 찾는 중..." },
+    (ctx) => generateMissingInfoFiles(libraryFolders, regex, ctx),
+  );
+  return { success: true };
+}
+
+export async function generateMissingInfoFiles(
+  libraryFolders: string[],
+  regex: RegExp,
+  ctx: JobContext<"infoGeneration">,
+) {
   let createdCount = 0;
   let skippedCount = 0;
   let errorCount = 0;
@@ -130,11 +131,10 @@ export async function handleGenerateMissingInfoFiles(
 
   const total = targets.length;
 
-  sendTo(event.sender, "info-generation-progress", {
-    total,
-    current: 0,
-    message: "작업을 시작합니다...",
-  });
+  ctx.update(
+    { total, current: 0, message: "작업을 시작합니다..." },
+    { immediate: true },
+  );
 
   // 2. 각 항목에 대해 info.txt 생성. 압축 파일은 옆 파일로 쓴다
   for (const target of targets) {
@@ -180,25 +180,10 @@ export async function handleGenerateMissingInfoFiles(
       errorCount++;
     }
 
-    sendTo(event.sender, "info-generation-progress", {
-      total,
-      current: processedCount,
-      message: statusMessage,
-    });
+    ctx.update({ current: processedCount, message: statusMessage });
   }
 
-  const finalMessage = `작업 완료: ${createdCount}개 생성, ${skippedCount}개 건너뜀, ${errorCount}개 오류`;
-  sendTo(event.sender, "info-generation-progress", {
-    total,
-    current: total,
-    message: finalMessage,
-  });
-
-  return {
-    success: true,
-    data: { createdCount, skippedCount, errorCount },
-    message: finalMessage,
-  };
+  return { createdCount, skippedCount, errorCount };
 }
 
 /**
@@ -253,7 +238,7 @@ export function registerEtcHandlers() {
     }
   });
 
-  ipc.handle("generate-missing-info-files", (event, pattern: string) =>
-    handleGenerateMissingInfoFiles(event, pattern),
+  ipc.handle("generate-missing-info-files", (_event, pattern: string) =>
+    handleGenerateMissingInfoFiles(pattern),
   );
 }

@@ -214,12 +214,10 @@ export async function deleteDuplicateBooks(
   return ipcRenderer.invoke("delete-duplicate-books", { bookIds, permanent });
 }
 
-// 표지 해시가 없는 책을 채운다. 대상이 없으면 0을 돌려주고 즉시 끝난다
-export async function backfillCoverHashes(): Promise<number> {
+// 표지 해시가 없는 책을 채우기 시작한다. 진행과 결과는 jobStore로 온다
+export async function backfillCoverHashes(): Promise<void> {
   const result = await ipcRenderer.invoke("backfill-cover-hashes");
-  if (result.success) {
-    return result.hashedCount ?? 0;
-  } else {
+  if (!result.success) {
     throw new Error(result.error || "표지 해시 생성에 실패했습니다.");
   }
 }

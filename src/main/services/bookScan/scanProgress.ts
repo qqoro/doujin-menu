@@ -1,26 +1,10 @@
 import type { LibraryScanProgress } from "../../../types/ipc.js";
-import { broadcast } from "../../utils/broadcast.js";
 
-const BROADCAST_INTERVAL = 100;
-let lastBroadcastTime = 0;
-
-// 시작(counting)과 완료(completed)는 놓치면 배너가 안 뜨거나 안 닫히므로 간격 제한 없이 보낸다
-function send(progress: LibraryScanProgress) {
-  const now = Date.now();
-  if (
-    now - lastBroadcastTime < BROADCAST_INTERVAL &&
-    progress.phase !== "completed" &&
-    progress.phase !== "counting"
-  ) {
-    return;
-  }
-  lastBroadcastTime = now;
-
-  broadcast("library-scan-progress", progress);
-}
-
-/** 폴더 하나를 스캔하는 동안의 집계를 들고 있다가 진행률 알림으로 내보낸다 */
-export function createScanProgress(folderPath: string) {
+/** 폴더 하나를 스캔하는 동안의 집계를 들고 있다가 진행률을 받는 쪽에 넘긴다 */
+export function createScanProgress(
+  folderPath: string,
+  send: (progress: LibraryScanProgress) => void = () => {},
+) {
   const counts = { processed: 0, total: 0, added: 0, updated: 0, deleted: 0 };
   let currentFile: string | null = null;
 

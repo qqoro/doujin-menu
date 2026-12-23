@@ -1,3 +1,4 @@
+import type { LibraryScanProgress } from "../../../types/ipc.js";
 import db from "../../db/index.js";
 import { log as console } from "../../platform/index.js";
 import { countBookEntries, scanBookEntries } from "./entryWalk.js";
@@ -21,8 +22,12 @@ export { scanFile } from "./singleBook.js";
  */
 export async function scanDirectory(
   directoryPath: string,
-  options: { force?: boolean } = {},
+  options: {
+    force?: boolean;
+    onProgress?: (progress: LibraryScanProgress) => void;
+  } = {},
 ): Promise<{
+  processed: number;
   added: number;
   updated: number;
   deleted: number;
@@ -38,7 +43,7 @@ export async function scanDirectory(
   const scanCache = force
     ? new Map<string, ScanCacheEntry>()
     : await loadScanCache(directoryPath);
-  const progress = createScanProgress(directoryPath);
+  const progress = createScanProgress(directoryPath, options.onProgress);
 
   try {
     // 외장하드 분리 등으로 루트가 없거나 텅 비었으면 삭제 대신 오프라인으로 표시한다 (데이터 보존)
@@ -49,6 +54,7 @@ export async function scanDirectory(
       );
       progress.complete();
       return {
+        processed: 0,
         added: 0,
         updated: 0,
         deleted: 0,
@@ -99,6 +105,7 @@ export async function scanDirectory(
     progress.complete();
 
     return {
+      processed: progress.counts.processed,
       added: progress.counts.added,
       updated: progress.counts.updated,
       deleted: progress.counts.deleted,

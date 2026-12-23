@@ -17,10 +17,10 @@ import LibraryScanProgress from "@/components/feature/LibraryScanProgress.vue";
 import SettingItem from "@/components/feature/settings/SettingItem.vue";
 import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
 import { Icon } from "@iconify/vue";
-import { onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { ipcRenderer } from "@/api";
-import type { InfoGenerationProgress } from "../../../../../types/ipc";
+import { useJobStore } from "@/store/jobStore";
 import { useQueryClient } from "@tanstack/vue-query";
 
 interface LibraryFolder {
@@ -42,37 +42,22 @@ const libraryFolders = ref<LibraryFolder[]>([]);
 const prioritizeKoreanTitles = ref(false);
 const hideLibraryTags = ref(false);
 
-// info.txt 생성 상태
-const isGeneratingInfoFiles = ref(false);
-const generationProgress = ref({
-  current: 0,
-  total: 0,
-  message: "",
-});
+const jobStore = useJobStore();
+const infoGeneration = computed(() => jobStore.status.infoGeneration);
 const infoFilePattern = ref("\\((\\d+)\\)$");
-
-const handleInfoProgress = (
-  _event: Electron.IpcRendererEvent,
-  progress: InfoGenerationProgress,
-) => {
-  generationProgress.value = progress;
-  if (progress.current >= progress.total) {
-    isGeneratingInfoFiles.value = false;
-  }
-};
 
 onMounted(async () => {
   const config = await ipcRenderer.invoke("get-config");
   prioritizeKoreanTitles.value = config.prioritizeKoreanTitles === true;
   hideLibraryTags.value = config.hideLibraryTags === true;
   await loadLibraryFolders();
-
-  ipcRenderer.on("info-generation-progress", handleInfoProgress);
 });
 
-onUnmounted(() => {
-  ipcRenderer.off("info-generation-progress", handleInfoProgress);
-});
+// 스캔이 끝나면 폴더별 책 수와 마지막 스캔 시각이 바뀐다
+watch(
+  () => jobStore.lastFinished.scan,
+  () => void loadLibraryFolders(),
+);
 
 // 라이브러리 폴더 정보 불러오기
 const loadLibraryFolders = async () => {
@@ -139,19 +124,8 @@ const removeLibraryFolder = async (folderPath: string) => {
 };
 
 // 라이브러리 폴더 다시 스캔
-const rescanLibraryFolder = async (folderPath: string) => {
-  toast.info(`'${folderPath}' 폴더를 다시 스캔합니다...`);
-  const result = await ipcRenderer.invoke("rescan-library-folder", folderPath);
-  if (result.success && result.offline) {
-    toast.warning("폴더가 비어 있거나 접근할 수 없습니다.", {
-      description: `${result.offlineCount}권을 오프라인으로 표시했습니다.`,
-    });
-  } else if (result.success) {
-    await loadLibraryFolders();
-    toast.success(`'${folderPath}' 폴더 스캔이 완료되었습니다.`);
-  } else {
-    toast.error("폴더 스캔에 실패했습니다.", { description: result.error });
-  }
+const rescanLibraryFolder = (folderPath: string) => {
+  void ipcRenderer.invoke("rescan-library-folder", folderPath);
 };
 
 // 전체 썸네일 재생성
@@ -166,17 +140,8 @@ const regenerateAllThumbnails = async () => {
 };
 
 // 전체 메타데이터 재스캔
-const rescanAllMetadata = async () => {
-  toast.info("전체 메타데이터 재스캔을 시작합니다...");
-  const result = await ipcRenderer.invoke("rescan-all-metadata");
-  if (result.success) {
-    await loadLibraryFolders(); // 스캔 후 폴더 정보 업데이트
-    toast.success("모든 라이브러리 폴더의 메타데이터 스캔이 완료되었습니다.");
-  } else {
-    toast.error("메타데이터 재스캔에 실패했습니다.", {
-      description: result.error,
-    });
-  }
+const rescanAllMetadata = () => {
+  void ipcRenderer.invoke("rescan-all-metadata");
 };
 
 // 폴더 열기
@@ -199,29 +164,14 @@ const onHideLibraryTagsChange = (value: boolean) => {
   saveConfig("hideLibraryTags", value);
 };
 
-// info.txt 파일 생성
+// info.txt 파일 생성. 진행률과 완료 알림은 jobStore가 맡는다
 const generateMissingInfoFiles = async () => {
-  isGeneratingInfoFiles.value = true;
-  generationProgress.value = { current: 0, total: 0, message: "" }; // 상태 초기화
-  try {
-    const result = await ipcRenderer.invoke(
-      "generate-missing-info-files",
-      infoFilePattern.value,
-    );
-    // 최종 결과는 progress 핸들러가 아닌 토스트로 표시
-    if (result.success) {
-      toast.success("info.txt 파일 생성이 완료되었습니다.", {
-        description: "라이브러리를 갱신해야 변경사항이 반영됩니다.",
-      });
-    } else {
-      toast.error(result.error || "알 수 없는 오류가 발생했습니다.");
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    toast.error(`오류가 발생했습니다: ${message}`);
-  } finally {
-    // 메인이 진행 이벤트 없이 바로 응답하는 경우(잘못된 정규식, 폴더 없음)에도 풀려야 한다
-    isGeneratingInfoFiles.value = false;
+  const result = await ipcRenderer.invoke(
+    "generate-missing-info-files",
+    infoFilePattern.value,
+  );
+  if (!result.success) {
+    toast.error(result.error || "알 수 없는 오류가 발생했습니다.");
   }
 };
 </script>
@@ -418,38 +368,34 @@ const generateMissingInfoFiles = async () => {
             id="generate-info-files"
             variant="outline"
             class="justify-self-end"
-            :disabled="isGeneratingInfoFiles"
+            :disabled="infoGeneration !== null"
             @click="generateMissingInfoFiles"
           >
             <Icon
-              v-if="isGeneratingInfoFiles"
+              v-if="infoGeneration"
               icon="svg-spinners:ring-resize"
               class="h-4 w-4"
             />
             생성 시작
           </Button>
         </SettingItem>
-        <div
-          v-if="isGeneratingInfoFiles || generationProgress.total > 0"
-          class="space-y-2 pt-4"
-        >
+        <div v-if="infoGeneration" class="space-y-2 pt-4">
           <div class="text-muted-foreground flex justify-between text-sm">
             <span>진행률</span>
             <span
-              >{{ generationProgress.current }} /
-              {{ generationProgress.total }}</span
+              >{{ infoGeneration.current }} / {{ infoGeneration.total }}</span
             >
           </div>
           <Progress
             :model-value="
-              generationProgress.total > 0
-                ? (generationProgress.current / generationProgress.total) * 100
+              infoGeneration.total > 0
+                ? (infoGeneration.current / infoGeneration.total) * 100
                 : 0
             "
             class="w-full"
           />
           <p class="text-muted-foreground truncate text-sm">
-            {{ generationProgress.message }}
+            {{ infoGeneration.message }}
           </p>
         </div>
       </CardContent>

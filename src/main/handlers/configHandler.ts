@@ -13,7 +13,7 @@ import type {
 import db, { closeDbConnection } from "../db/index.js";
 import { broadcast } from "../utils/broadcast.js";
 import { isPathUnder, whereUnderPath } from "../utils/libraryPath.js";
-import { scanDirectory } from "../services/bookScan/libraryScan.js";
+import { requestScan } from "../services/bookScan/scanJob.js";
 
 // 라이브러리 뷰 설정 타입
 export interface LibraryViewSettings {
@@ -274,19 +274,15 @@ export const handleVerifyLockPassword = async (password: string) => {
   }
 };
 
-export const handleRescanAllMetadata = async () => {
-  try {
-    const libraryFolders = store.get("libraryFolders", []);
-    for (const folderPath of libraryFolders) {
-      // 사용자 명시적 전체 재스캔 → 캐시 무시 (force)
-      await scanDirectory(folderPath, { force: true });
-    }
-    broadcast("books-updated");
-    return { success: true };
-  } catch (error) {
-    log.error(`[ConfigHandler] Failed to rescan all metadata:`, error);
-    return { success: false, error: (error as Error).message };
-  }
+/** 사용자가 직접 누른 전체 재스캔이라 증분 캐시를 무시한다 */
+export const handleRescanAllMetadata = () => {
+  requestScan(store.get("libraryFolders", []), { force: true });
+  return { success: true };
+};
+
+export const handleRescanAllLibraryFolders = () => {
+  requestScan(store.get("libraryFolders", []));
+  return { success: true };
 };
 
 /** 이미 있는 폴더는 건너뛰고 나머지를 라이브러리 폴더로 등록한다 */
@@ -307,6 +303,7 @@ export const addLibraryFolders = (filePaths: string[]) => {
   store.set("libraryFolders", currentFolders);
 
   if (addedFolders.length > 0) {
+    requestScan(addedFolders);
     return {
       success: true,
       folders: currentFolders,
@@ -522,6 +519,9 @@ export function registerConfigHandlers() {
   );
   // 전체 메타데이터 재스캔
   ipc.handle("rescan-all-metadata", (_event) => handleRescanAllMetadata());
+  ipc.handle("rescan-all-library-folders", () =>
+    handleRescanAllLibraryFolders(),
+  );
   // 라이브러리 폴더 삭제
   ipc.handle("remove-library-folder", (_event, folderPath) =>
     handleRemoveLibraryFolder(folderPath),

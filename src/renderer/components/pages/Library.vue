@@ -49,7 +49,7 @@ import {
 } from "@/composables/useViewSettings";
 import { useFocusRestoration } from "@/composables/useScrollRestoration";
 import { useVirtualCardList } from "@/composables/useVirtualCardList";
-import { useLibraryScanStore } from "@/store/libraryScanStore";
+import { useJobStore } from "@/store/jobStore";
 import { SORT_CYCLE, SORT_LABELS, nextSortBy } from "@/store/sortCycle";
 import { useUiStore } from "@/store/uiStore";
 import { Icon } from "@iconify/vue";
@@ -265,34 +265,10 @@ const libraryDirectories = computed(
   () => config.value?.libraryFolders || ([] as string[]),
 );
 
-const libraryScanStore = useLibraryScanStore();
-// 폴더마다 진행 이벤트가 completed로 끝나 store의 isScanning이 사이사이 꺼지므로 따로 둔다
-const isRescanning = ref(false);
+const jobStore = useJobStore();
 
-const rescanAllLibraryFolders = async () => {
-  if (isRescanning.value) return;
-  isRescanning.value = true;
-  const offlineFolders: string[] = [];
-  const failedFolders: string[] = [];
-  try {
-    for (const folder of libraryDirectories.value) {
-      const result = await ipcRenderer.invoke("rescan-library-folder", folder);
-      if (!result.success) failedFolders.push(folder);
-      else if (result.offline) offlineFolders.push(folder);
-    }
-  } finally {
-    isRescanning.value = false;
-  }
-  if (offlineFolders.length > 0) {
-    toast.warning("접근할 수 없는 라이브러리 폴더가 있습니다.", {
-      description: offlineFolders.join(", "),
-    });
-  }
-  if (failedFolders.length > 0) {
-    toast.error("라이브러리 스캔에 실패한 폴더가 있습니다.", {
-      description: failedFolders.join(", "),
-    });
-  }
+const rescanAllLibraryFolders = () => {
+  void ipcRenderer.invoke("rescan-all-library-folders");
 };
 
 // 프리셋 데이터 (프리셋 순환 단축키용)
@@ -471,18 +447,11 @@ const invalidateBooks = () => {
 };
 
 onMounted(() => {
-  libraryScanStore.initialize();
-
   ipcRenderer.on("books-updated", invalidateBooks);
-
-  // 시작 시 자동 스캔은 스캔이 끝난 뒤 썸네일을 따로 만든다. 그 단계에서는
-  // books-updated가 나가지 않아, 이 신호를 받아야 새 표지가 목록에 반영된다.
-  ipcRenderer.on("library-scan-completed", invalidateBooks);
 });
 
 onUnmounted(() => {
   ipcRenderer.off("books-updated", invalidateBooks);
-  ipcRenderer.off("library-scan-completed", invalidateBooks);
 });
 
 // 메타데이터 칩 클릭은 전부 "검색어에서 해당 항목을 켜고 끄기"로 같다
@@ -833,17 +802,13 @@ const {
             size="icon"
             title="라이브러리 스캔"
             aria-label="라이브러리 스캔"
-            :disabled="
-              isRescanning ||
-              libraryScanStore.isScanning ||
-              libraryDirectories.length === 0
-            "
+            :disabled="jobStore.isScanning || libraryDirectories.length === 0"
             @click="rescanAllLibraryFolders"
           >
             <Icon
               icon="solar:refresh-bold-duotone"
               class="h-6 w-6"
-              :class="{ 'animate-spin': isRescanning }"
+              :class="{ 'animate-spin': jobStore.isScanning }"
             />
           </Button>
           <Button

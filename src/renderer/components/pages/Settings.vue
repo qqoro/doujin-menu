@@ -1,7 +1,6 @@
 <script lang="ts" setup>
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useQueryAndParams } from "@/composables/useQueryAndParams";
-import { useLibraryScanStore } from "@/store/libraryScanStore";
 import { IS_REMOTE } from "@/lib/runtime";
 import { Icon } from "@iconify/vue";
 import { useMediaQuery } from "@vueuse/core";
@@ -79,9 +78,6 @@ watch(tab, (v) => {
 });
 
 onMounted(() => {
-  // 라이브러리 스캔 Store 초기화 (LibraryTab의 LibraryScanProgress가 사용)
-  const libraryScanStore = useLibraryScanStore();
-  libraryScanStore.initialize();
   void revealActiveTab();
 });
 </script>

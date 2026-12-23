@@ -48,9 +48,9 @@ describe("broadcast", () => {
   });
 
   it("broadcastWeb은 웹 클라이언트에만 보낸다", () => {
-    broadcastWeb("library-scan-completed");
+    broadcastWeb("books-updated");
 
     expect(windowSend).not.toHaveBeenCalled();
-    expect(chunks).toEqual(['data: {"channel":"library-scan-completed"}\n\n']);
+    expect(chunks).toEqual(['data: {"channel":"books-updated"}\n\n']);
   });
 });

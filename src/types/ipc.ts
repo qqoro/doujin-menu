@@ -339,7 +339,7 @@ export interface DeleteDuplicatesResult {
   errors: { bookId: number; error: string }[];
 }
 
-// 라이브러리 스캔 진행률 정보
+// 폴더 하나를 스캔하는 동안의 진행률. 화면에는 ScanJobState에 실려 나간다
 export interface LibraryScanProgress {
   folderPath: string; // 스캔 중인 폴더 경로
   phase: "counting" | "scanning" | "thumbnails" | "series" | "completed"; // 현재 단계
@@ -562,7 +562,7 @@ export interface IpcChannels {
   };
   "backfill-cover-hashes": {
     request: void;
-    response: { success: boolean; hashedCount?: number; error?: string };
+    response: { success: boolean; error?: string };
   };
 
   "get-library-size": {
@@ -620,6 +620,14 @@ export interface IpcChannels {
   "rescan-all-metadata": {
     request: void;
     response: { success: boolean; error?: string };
+  };
+  "rescan-all-library-folders": {
+    request: void;
+    response: { success: boolean; error?: string };
+  };
+  "get-job-status": {
+    request: void;
+    response: JobStatus;
   };
   "add-library-folder": {
     request: void;
@@ -713,15 +721,7 @@ export interface IpcChannels {
   };
   "rescan-library-folder": {
     request: string; // folderPath
-    response: {
-      success: boolean;
-      added?: number;
-      updated?: number;
-      deleted?: number;
-      offline?: boolean; // 폴더 접근 불가로 오프라인 처리됨
-      offlineCount?: number; // 오프라인 처리된 책 수
-      error?: string;
-    };
+    response: { success: boolean; error?: string };
   };
   "rescan-book-metadata": {
     request: number; // bookId
@@ -1226,7 +1226,7 @@ export interface IpcSendChannels {
     autoZip: boolean;
   };
   "cancel-download": string; // galleryId
-  "renderer-ready": void; // 렌더러 준비 완료 신호 (자동 스캔 결과 수신 준비)
+  "renderer-ready": void; // 렌더러 준비 완료 신호 (토스트 리스너 등록 완료)
 }
 
 // 다운로드 진행 상황 브로드캐스트 페이로드
@@ -1237,12 +1237,60 @@ export interface DownloadProgressEvent {
   error?: string;
 }
 
-// info.txt 일괄 생성 진행 상황 페이로드
-export interface InfoGenerationProgress {
+// 백그라운드 작업. 상태는 메인 프로세스(services/jobRegistry.ts)가 들고 있고
+// 화면은 get-job-status로 받아 온 뒤 job-status-changed로 갱신한다
+export type JobKind = "scan" | "infoGeneration" | "coverHash";
+
+export interface ScanJobState extends Omit<LibraryScanProgress, "phase"> {
+  phase: Exclude<LibraryScanProgress["phase"], "completed">;
+  folderIndex: number; // 지금 스캔 중인 폴더 순번 (1부터)
+  folderCount: number; // 끝난 폴더 + 스캔 중 + 대기 중
+}
+
+export interface InfoGenerationJobState {
   total: number;
   current: number;
   message: string;
 }
+
+export interface CoverHashJobState {
+  total: number;
+  current: number;
+}
+
+export interface JobStates {
+  scan: ScanJobState;
+  infoGeneration: InfoGenerationJobState;
+  coverHash: CoverHashJobState;
+}
+
+/** 종류마다 한 번에 하나만 돈다. null이면 돌고 있지 않다 */
+export type JobStatus = { [K in JobKind]: JobStates[K] | null };
+
+export interface ScanJobResult {
+  processed: number;
+  added: number;
+  updated: number;
+  deleted: number;
+  offlineFolders: { path: string; offlineCount: number }[];
+  failedFolders: string[];
+}
+
+export interface JobResults {
+  scan: ScanJobResult;
+  infoGeneration: {
+    createdCount: number;
+    skippedCount: number;
+    errorCount: number;
+  };
+  coverHash: { hashedCount: number };
+}
+
+export type JobFinishedEvent = {
+  [K in JobKind]:
+    | { kind: K; ok: true; result: JobResults[K] }
+    | { kind: K; ok: false; error: string };
+}[JobKind];
 
 // 모바일 웹 접속 상태 (모바일 페이지)
 // 웹 요청이 들어온 경로. Host 헤더로 나눈다
@@ -1277,12 +1325,6 @@ export interface MobileWebStatus {
   devices: MobileDeviceInfo[];
 }
 
-// 표지 해시 백필 진행률
-export interface CoverHashProgress {
-  total: number;
-  current: number;
-}
-
 // 업데이트 상태 브로드캐스트 페이로드
 export interface UpdateStatusEvent {
   status:
@@ -1307,10 +1349,8 @@ export interface IpcListenChannels {
   "book-history-updated": void;
   "series-collections-updated": void;
   "download-queue-updated": void;
-  "library-scan-completed": void;
-  "library-scan-progress": LibraryScanProgress;
-  "info-generation-progress": InfoGenerationProgress;
-  "cover-hash-progress": CoverHashProgress;
+  "job-status-changed": JobStatus;
+  "job-finished": JobFinishedEvent;
   "window-maximized": boolean;
   "download-progress": DownloadProgressEvent;
   "update-status": UpdateStatusEvent;

@@ -6,6 +6,7 @@ import { fileURLToPath } from "url"; // fileURLToPath 임포트
 import { Worker } from "worker_threads"; // Worker 임포트
 import db from "../db/index.js";
 import { ipc, log as console, platform } from "../platform/index.js";
+import { startJob, type JobContext } from "../services/jobRegistry.js";
 import { broadcast } from "../utils/broadcast.js";
 import { isImageFile, sortImageFiles } from "../utils/imageFiles.js";
 import { extractCoverFromZip } from "../services/bookScan/zipBook.js";
@@ -285,13 +286,6 @@ export const handleRegenerateAllThumbnails = async () => {
   }
 };
 
-/**
- * 진행 중인 백필. 창이 여럿이거나 페이지를 빠르게 드나들면 요청이 겹치는데,
- * 그때마다 새로 돌리면 같은 책을 여러 번 해시한다. 이미 돌고 있으면 그
- * 작업에 합류시킨다.
- */
-let backfillInFlight: Promise<number> | null = null;
-
 /** 워커에게 해시만 요청한다. 실패해도 백필 전체를 멈추지 않는다 */
 const hashWithWorker = async (
   bookId: number,
@@ -329,7 +323,9 @@ const hashWithWorker = async (
   });
 };
 
-const runCoverHashBackfill = async (): Promise<number> => {
+const runCoverHashBackfill = async (
+  ctx: JobContext<"coverHash">,
+): Promise<{ hashedCount: number }> => {
   const rows: { id: number }[] = await db("Book")
     .select("id")
     .whereNull("cover_hash")
@@ -347,7 +343,8 @@ const runCoverHashBackfill = async (): Promise<number> => {
     if (exists) pending.push({ id: row.id, thumbnailPath });
   }
 
-  if (pending.length === 0) return 0;
+  if (pending.length === 0) return { hashedCount: 0 };
+  ctx.update({ total: pending.length }, { immediate: true });
 
   const queue = new PQueue({ concurrency: os.cpus().length });
   const hashed: { id: number; hash: string }[] = [];
@@ -358,10 +355,7 @@ const runCoverHashBackfill = async (): Promise<number> => {
       const hash = await hashWithWorker(item.id, item.thumbnailPath);
       if (hash) hashed.push({ id: item.id, hash });
       done++;
-      broadcast("cover-hash-progress", {
-        total: pending.length,
-        current: done,
-      });
+      ctx.update({ current: done });
     });
   }
   await queue.onIdle();
@@ -372,22 +366,13 @@ const runCoverHashBackfill = async (): Promise<number> => {
     }
   });
 
-  return hashed.length;
+  return { hashedCount: hashed.length };
 };
 
-export const handleBackfillCoverHashes = async () => {
-  if (!backfillInFlight) {
-    backfillInFlight = runCoverHashBackfill().finally(() => {
-      backfillInFlight = null;
-    });
-  }
-
-  try {
-    return { success: true, hashedCount: await backfillInFlight };
-  } catch (error) {
-    console.error("[Main] 표지 해시 백필 실패:", error);
-    return { success: false, error: (error as Error).message };
-  }
+/** 표지 해시가 없는 책을 채운다. 이미 돌고 있으면 새로 시작하지 않는다 */
+export const handleBackfillCoverHashes = () => {
+  startJob("coverHash", { total: 0, current: 0 }, runCoverHashBackfill);
+  return { success: true };
 };
 
 /**

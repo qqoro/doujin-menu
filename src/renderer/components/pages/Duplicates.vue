@@ -6,7 +6,6 @@ import {
   backfillCoverHashes,
   deleteDuplicateBooks,
   getDuplicateGroups,
-  ipcRenderer,
 } from "@/api";
 import SmartSearchInput from "@/components/common/SmartSearchInput.vue";
 import SortMenu from "@/components/common/SortMenu.vue";
@@ -49,16 +48,13 @@ import {
   LIST_GAP,
   MIN_LIST_CARD_WIDTH,
 } from "@/lib/virtualList";
+import { useJobStore } from "@/store/jobStore";
 import { useUiStore } from "@/store/uiStore";
 import { Icon } from "@iconify/vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
-import type {
-  CoverHashProgress,
-  DuplicateBookInfo,
-  DuplicateGroup,
-} from "../../../types/ipc";
+import type { DuplicateBookInfo, DuplicateGroup } from "../../../types/ipc";
 import BookInfoDialog from "../feature/BookInfoDialog.vue";
 import DuplicateBookRow from "../feature/DuplicateBookRow.vue";
 import PageHeader from "../layout/PageHeader.vue";
@@ -105,35 +101,32 @@ const { data, status, isFetching, refetch } = useQuery<DuplicateGroup[]>({
 
 const groups = computed(() => data.value ?? []);
 
-// 표지 해시 백필. 대상이 없으면 즉시 끝나므로 두 번째 진입부터는 체감이 없다
-const hashProgress = ref<CoverHashProgress | null>(null);
+// 표지 해시 백필. 대상이 없으면 즉시 끝나므로 두 번째 진입부터는 체감이 없다.
+// 진행률과 실패 알림은 jobStore가 맡는다
+const jobStore = useJobStore();
+const hashProgress = computed(() => {
+  const progress = jobStore.status.coverHash;
+  return progress && progress.total > 0 ? progress : null;
+});
 
-const handleHashProgress = (
-  _event: Electron.IpcRendererEvent,
-  progress: CoverHashProgress,
-) => {
-  hashProgress.value = progress;
-};
-
-onMounted(async () => {
-  ipcRenderer.on("cover-hash-progress", handleHashProgress);
-  try {
-    const hashed = await backfillCoverHashes();
+watch(
+  () => jobStore.lastFinished.coverHash,
+  (finished) => {
     // 새로 채운 게 있을 때만 다시 가져온다. 없으면 방금 받은 목록이 이미 최신이다
-    if (hashed > 0) {
+    if (finished?.ok && finished.result.hashedCount > 0) {
       queryClient.invalidateQueries({ queryKey: ["duplicateGroups"] });
     }
-  } catch (error) {
+  },
+);
+
+onMounted(() => {
+  backfillCoverHashes().catch((error) => {
     log.error("표지 해시 생성 실패:", error);
-    toast.error("표지 해시 생성에 실패했습니다.");
-  } finally {
-    hashProgress.value = null;
-  }
+  });
 });
 
 // keep-alive 아래에서 재마운트되므로 반드시 풀어줘야 핸들러가 쌓이지 않는다
 onUnmounted(() => {
-  ipcRenderer.off("cover-hash-progress", handleHashProgress);
   resizeObserver?.disconnect();
 });
 

@@ -70,8 +70,8 @@ vi.mock("fs/promises", () => ({
 }));
 
 // directoryHandler와 thumbnailHandler 모킹
-vi.mock("../../../src/main/services/bookScan/libraryScan.js", () => ({
-  scanDirectory: vi.fn(),
+vi.mock("../../../src/main/services/bookScan/scanJob.js", () => ({
+  requestScan: vi.fn(),
 }));
 
 vi.mock("../../../src/main/handlers/thumbnailHandler.js", () => ({

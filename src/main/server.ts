@@ -36,12 +36,11 @@ import {
 } from "./handlers/subscriptionHandler.js";
 import { registerThumbnailHandlers } from "./handlers/thumbnailHandler.js";
 import { ipc, log, platform } from "./platform/index.js";
-import { scanDirectory } from "./services/bookScan/libraryScan.js";
+import { requestScan } from "./services/bookScan/scanJob.js";
 import { removeLegacyEhPartition } from "./services/ehentai/session.js";
 import { ehSubscriptionSource } from "./services/ehentai/subscriptionSource.js";
 import { createReleaseChecker } from "./services/latestRelease.js";
 import { setExSubscriptionSource } from "./services/subscription/subscriptionPoller.js";
-import { broadcast } from "./utils/broadcast.js";
 import { pruneTempThumbnails } from "./utils/tempThumbnails.js";
 import {
   registerServerDeviceHandlers,
@@ -121,13 +120,7 @@ process.on("SIGINT", () => stop("SIGINT"));
 
 // PC 앱은 화면이 뜬 뒤에 아래를 시작하지만 서버는 화면을 기다리지 않는다
 if (configStore.get("autoLoadLibrary")) {
-  void (async () => {
-    for (const folderPath of configStore.get("libraryFolders", [])) {
-      log.info(`[Server] 라이브러리 폴더 자동 스캔: ${folderPath}`);
-      await scanDirectory(folderPath);
-    }
-    broadcast("library-scan-completed");
-  })().catch((error) => log.error("[Server] 자동 스캔 실패:", error));
+  requestScan(configStore.get("libraryFolders", []));
 }
 setTimeout(() => void handleRunSeriesDetection(), SERIES_DETECTION_DELAY_MS);
 setTimeout(

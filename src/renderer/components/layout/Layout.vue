@@ -2,6 +2,7 @@
 import { getAppVersion, ipcRenderer, isFullscreen } from "@/api";
 import { useKeybindings } from "@/composables/useKeybindings";
 import { cn } from "@/lib/utils";
+import { useJobStore } from "@/store/jobStore";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useUiStore } from "@/store/uiStore";
 import { storeToRefs } from "pinia";
@@ -15,6 +16,7 @@ import Sidebar from "./Sidebar.vue";
 import type { IpcListener } from "../../../types/ipc";
 
 const subscriptionStore = useSubscriptionStore();
+const jobStore = useJobStore();
 const uiStore = useUiStore();
 const { isSidebarCollapsed, screenRotation } = storeToRefs(uiStore);
 
@@ -67,10 +69,12 @@ useKeybindings("layout", {
 // 열지 않은 세션에서 사이드바 빨간 점이 뜨지 않는다
 onMounted(() => {
   subscriptionStore.initialize();
+  jobStore.initialize();
 });
 
 onUnmounted(() => {
   subscriptionStore.cleanup();
+  jobStore.cleanup();
 });
 
 // 뷰어 창에는 띄우지 않는다. 메인 창의 Layout 한 곳에서만 받는다

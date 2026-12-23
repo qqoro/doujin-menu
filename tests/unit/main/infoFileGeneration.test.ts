@@ -7,7 +7,6 @@ import {
   it,
   vi,
 } from "vitest";
-import type { IpcMainInvokeEvent } from "electron";
 import { ZipArchive } from "archiver";
 import * as fsSync from "fs";
 import fs from "fs/promises";
@@ -45,10 +44,16 @@ vi.mock("../../../src/main/services/hitomi/gallery.js", () => ({
   buildInfoContent: (gallery: { id: number }) => `갤러리 넘버: ${gallery.id}`,
 }));
 
-import { handleGenerateMissingInfoFiles } from "../../../src/main/handlers/etcHandler.js";
+import {
+  generateMissingInfoFiles,
+  handleGenerateMissingInfoFiles,
+} from "../../../src/main/handlers/etcHandler.js";
 
 const PATTERN = String.raw`\((\d+)\)$`;
-const event = { sender: {} } as IpcMainInvokeEvent;
+const generate = () =>
+  generateMissingInfoFiles(libraryFolders, new RegExp(PATTERN), {
+    update: () => {},
+  });
 
 let lib: string;
 
@@ -86,9 +91,9 @@ describe("info.txt 일괄 생성", () => {
     const zipPath = path.join(lib, "작품 (123).cbz");
     await createZip(zipPath);
 
-    const result = await handleGenerateMissingInfoFiles(event, PATTERN);
+    const result = await generate();
 
-    expect(result.data.createdCount).toBe(1);
+    expect(result.createdCount).toBe(1);
     expect(retrieve).toHaveBeenCalledWith(123);
     expect(await fs.readFile(`${zipPath}.info.txt`, "utf-8")).toBe(
       "갤러리 넘버: 123",
@@ -96,7 +101,7 @@ describe("info.txt 일괄 생성", () => {
   });
 
   it("잘못된 정규식은 화면이 읽는 error 필드로 사유를 돌려준다", async () => {
-    const result = await handleGenerateMissingInfoFiles(event, "(");
+    const result = handleGenerateMissingInfoFiles("(");
 
     expect(result.success).toBe(false);
     expect(result).toHaveProperty("error");
@@ -107,9 +112,9 @@ describe("info.txt 일괄 생성", () => {
     const zipPath = path.join(lib, "작품 (124).zip");
     await createZip(zipPath, true);
 
-    const result = await handleGenerateMissingInfoFiles(event, PATTERN);
+    const result = await generate();
 
-    expect(result.data.createdCount).toBe(0);
+    expect(result.createdCount).toBe(0);
     expect(retrieve).not.toHaveBeenCalled();
     await expect(fs.access(`${zipPath}.info.txt`)).rejects.toThrow();
   });
@@ -122,9 +127,9 @@ describe("info.txt 일괄 생성", () => {
     await fs.mkdir(folder);
     await fs.writeFile(`${folder}.info.txt`, "제목: 옆");
 
-    const result = await handleGenerateMissingInfoFiles(event, PATTERN);
+    const result = await generate();
 
-    expect(result.data.createdCount).toBe(0);
+    expect(result.createdCount).toBe(0);
     await expect(fs.access(path.join(folder, "info.txt"))).rejects.toThrow();
   });
 
@@ -132,9 +137,9 @@ describe("info.txt 일괄 생성", () => {
     const folder = path.join(lib, "폴더 (127)");
     await fs.mkdir(folder);
 
-    const result = await handleGenerateMissingInfoFiles(event, PATTERN);
+    const result = await generate();
 
-    expect(result.data.createdCount).toBe(1);
+    expect(result.createdCount).toBe(1);
     expect(await fs.readFile(path.join(folder, "info.txt"), "utf-8")).toBe(
       "갤러리 넘버: 127",
     );

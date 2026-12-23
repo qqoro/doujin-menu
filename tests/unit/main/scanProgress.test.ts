@@ -33,13 +33,14 @@ vi.mock("../../../src/main/main.js", () => ({
   },
 }));
 
-const sent = vi.hoisted(() => [] as { channel: string; payload: unknown }[]);
 vi.mock("../../../src/main/utils/broadcast.js", () => ({
-  broadcast: (channel: string, payload: unknown) => {
-    sent.push({ channel, payload });
-  },
+  broadcast: vi.fn(),
   sendTo: vi.fn(),
 }));
+
+const sent: LibraryScanProgress[] = [];
+const scan = (lib: string) =>
+  scanDirectory(lib, { onProgress: (progress) => sent.push(progress) });
 
 const thumbnail = vi.hoisted(() => ({ fail: false }));
 vi.mock("../../../src/main/handlers/thumbnailHandler.js", () => ({
@@ -85,9 +86,7 @@ async function libraryWith(bookNames: string[]) {
 
 /** 화면에 나간 진행률 알림을 한 줄씩으로 줄인다 */
 function progressLines(lib: string) {
-  const events = sent
-    .filter((item) => item.channel === "library-scan-progress")
-    .map((item) => item.payload as LibraryScanProgress);
+  const events = sent;
   expect(events.every((event) => event.folderPath === lib)).toBe(true);
   return events.map(
     (e) =>
@@ -107,9 +106,6 @@ describe("스캔 진행률 알림", () => {
     await truncateAll(db);
     sent.length = 0;
     thumbnail.fail = false;
-    // 알림 간격 제한에 걸리지 않게 호출마다 1초씩 흐르게 한다
-    let now = 1_000_000;
-    vi.spyOn(Date, "now").mockImplementation(() => (now += 1000));
   });
 
   afterEach(() => {
@@ -124,7 +120,7 @@ describe("스캔 진행률 알림", () => {
   it("처음 스캔하면 세기, 스캔, 썸네일, 시리즈, 완료 순서로 알린다", async () => {
     const lib = await libraryWith(["가", "나", "다"]);
 
-    await scanDirectory(lib);
+    await scan(lib);
 
     expect(progressLines(lib)).toMatchInlineSnapshot(`
       [
@@ -152,17 +148,17 @@ describe("스캔 진행률 알림", () => {
       page_count: 1,
     });
 
-    await scanDirectory(lib);
+    await scan(lib);
 
     expect(await db("Book").pluck("path")).toEqual([path.join(lib, "가")]);
   });
 
   it("바뀐 책이 없으면 썸네일과 시리즈 단계 없이 끝난다", async () => {
     const lib = await libraryWith(["가", "나"]);
-    await scanDirectory(lib);
+    await scan(lib);
     sent.length = 0;
 
-    await scanDirectory(lib);
+    await scan(lib);
 
     expect(progressLines(lib)).toMatchInlineSnapshot(`
       [
@@ -177,11 +173,11 @@ describe("스캔 진행률 알림", () => {
 
   it("책을 지우고 다시 스캔하면 삭제 수가 완료 알림에 실린다", async () => {
     const lib = await libraryWith(["가", "나"]);
-    await scanDirectory(lib);
+    await scan(lib);
     await fs.rm(path.join(lib, "나"), { recursive: true });
     sent.length = 0;
 
-    await scanDirectory(lib);
+    await scan(lib);
 
     expect(progressLines(lib)).toMatchInlineSnapshot(`
       [
@@ -196,11 +192,11 @@ describe("스캔 진행률 알림", () => {
   it("지난 스캔에서 표지를 못 만든 책은 바뀐 게 없어도 다시 시도한다", async () => {
     const lib = await libraryWith(["가", "나"]);
     thumbnail.fail = true;
-    await scanDirectory(lib);
+    await scan(lib);
     thumbnail.fail = false;
     sent.length = 0;
 
-    await scanDirectory(lib);
+    await scan(lib);
 
     expect(progressLines(lib).filter((line) => line.startsWith("thumbnails")))
       .toMatchInlineSnapshot(`
@@ -216,10 +212,10 @@ describe("스캔 진행률 알림", () => {
 
   it("표지가 이미 있는 책은 다시 만들지 않는다", async () => {
     const lib = await libraryWith(["가", "나"]);
-    await scanDirectory(lib);
+    await scan(lib);
     vi.mocked(generateThumbnailForBook).mockClear();
 
-    await scanDirectory(lib);
+    await scan(lib);
 
     expect(generateThumbnailForBook).not.toHaveBeenCalled();
   });
@@ -243,7 +239,7 @@ describe("스캔 진행률 알림", () => {
     const names = Array.from({ length: 110 }, (_, index) => `책-${index}`);
     const lib = await libraryWith(names);
 
-    await scanDirectory(lib);
+    await scan(lib);
 
     const covered = await db("Book").whereNotNull("cover_path").count({
       count: "*",
@@ -264,7 +260,7 @@ describe("스캔 진행률 알림", () => {
   it("폴더에 접근할 수 없으면 완료 알림 하나만 보낸다", async () => {
     const lib = path.join(tempRoot, "없는-폴더");
 
-    await scanDirectory(lib);
+    await scan(lib);
 
     expect(progressLines(lib)).toMatchInlineSnapshot(`
       [
