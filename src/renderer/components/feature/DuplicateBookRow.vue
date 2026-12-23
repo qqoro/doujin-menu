@@ -144,6 +144,7 @@ const readingProgress = computed(() => {
         :is-favorite="!!book.is_favorite"
         :dimmed="selected"
         zoomable
+        lazy-cover
         :class="
           selected
             ? 'border-destructive/60 inset-ring-destructive inset-ring-2'

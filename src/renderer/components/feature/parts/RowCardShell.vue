@@ -27,6 +27,11 @@ const props = withDefaults(
     dimmed?: boolean;
     /** 키보드로 선택된 카드 */
     isFocused?: boolean;
+    /**
+     * 표지를 화면 근처에 왔을 때만 불러온다. 가상 스크롤 없이 전부 그리는 목록용.
+     * 수백 장을 한꺼번에 요청하면 리버스 프록시가 일부를 거절해 깨진 채로 남는다
+     */
+    lazyCover?: boolean;
   }>(),
   {
     isOffline: false,
@@ -35,6 +40,7 @@ const props = withDefaults(
     zoomable: false,
     dimmed: false,
     isFocused: false,
+    lazyCover: false,
   },
 );
 
@@ -115,6 +121,7 @@ const scaleStyle = computed(() => listCardScaleStyle(uiStore.thumbnailZoom));
         <img
           :src="coverUrl"
           :alt="alt"
+          :loading="lazyCover ? 'lazy' : undefined"
           class="h-full w-full object-cover transition-transform duration-300 hover:scale-110"
           :class="coverDimClass"
         />
