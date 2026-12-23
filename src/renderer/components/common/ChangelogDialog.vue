@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/dialog";
 import { changelogData } from "@/lib/changelog";
 import { useQuery } from "@tanstack/vue-query";
-import { onUnmounted } from "vue";
 
 defineProps<{ open: boolean }>();
 const emit = defineEmits<{ "update:open": [boolean] }>();
@@ -23,8 +22,10 @@ const { data: version } = useQuery({
   },
 });
 
-onUnmounted(() => {
-  if (!version.value) {
+// 브라우저에서는 새로고침·탭 닫기에 언마운트가 오지 않으므로 닫는 시점에 저장한다
+const setOpen = (value: boolean) => {
+  emit("update:open", value);
+  if (value || !version.value) {
     return;
   }
 
@@ -32,11 +33,11 @@ onUnmounted(() => {
     key: "lastSeenChangelog",
     value: version.value,
   });
-});
+};
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="$emit('update:open', $event)">
+  <Dialog :open="open" @update:open="setOpen">
     <DialogContent class="sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>새로운 변경 사항</DialogTitle>
@@ -67,7 +68,7 @@ onUnmounted(() => {
         </div>
       </div>
       <DialogFooter>
-        <Button @click="emit('update:open', false)">확인</Button>
+        <Button @click="setOpen(false)">확인</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>
