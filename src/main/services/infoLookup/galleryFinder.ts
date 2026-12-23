@@ -144,6 +144,30 @@ export const createGalleryFinder = (language: string): GalleryFinder => {
       }),
     );
 
+  const withCoverHash = (list: Gallery[]) =>
+    Promise.all(
+      list.map(async (gallery) => ({
+        gallery,
+        id: gallery.id,
+        pageCount: gallery.files.length,
+        coverHash: await getCoverHash(gallery),
+      })),
+    );
+
+  const toResult = async (
+    book: LookupBook,
+    hashed: { gallery: Gallery; coverHash: string | null }[],
+  ): Promise<LookupResult> => ({
+    matched: null,
+    candidates: await Promise.all(
+      hashed.map(async ({ gallery, coverHash }) => ({
+        gallery,
+        thumbnailUrl: await resolveThumbnailUrl(gallery),
+        sameCover: isSameCover(book.coverHash, coverHash),
+      })),
+    ),
+  });
+
   const find = async (book: LookupBook): Promise<LookupResult> => {
     const { creators, titles } = parseBookName(book.name);
     if (!book.coverHash || titles.length === 0) return NOTHING;
@@ -154,34 +178,25 @@ export const createGalleryFinder = (language: string): GalleryFinder => {
       );
       if (ids.length === 0) continue;
 
-      const listed = await Promise.all(ids.map(getGallery));
-      const titled = listed.filter(
-        (gallery): gallery is Gallery =>
-          gallery !== null && titlesMatch(titles, gallery.title.display),
+      const listed = (await Promise.all(ids.map(getGallery))).filter(
+        (gallery): gallery is Gallery => gallery !== null,
       );
-      const hashed = await Promise.all(
-        titled.map(async (gallery) => ({
-          gallery,
-          id: gallery.id,
-          pageCount: gallery.files.length,
-          coverHash: await getCoverHash(gallery),
-        })),
+      const titled = listed.filter((gallery) =>
+        titlesMatch(titles, gallery.title.display),
       );
+      const hashed = await withCoverHash(titled);
 
       const pickedId = pickCandidate(book, hashed);
       const matched = titled.find((gallery) => gallery.id === pickedId);
       if (matched) return { matched, candidates: [] };
+      if (hashed.length > 0) return toResult(book, hashed);
 
-      return {
-        matched: null,
-        candidates: await Promise.all(
-          hashed.map(async ({ gallery, coverHash }) => ({
-            gallery,
-            thumbnailUrl: await resolveThumbnailUrl(gallery),
-            sameCover: isSameCover(book.coverHash, coverHash),
-          })),
-        ),
-      };
+      // 제목이 하나도 안 맞으면 표지가 같은 갤러리를 후보로 올린다.
+      // 제목 확인이 빠졌으므로 확정하지 않고 사람이 고르게 한다
+      const sameCover = (await withCoverHash(listed)).filter(({ coverHash }) =>
+        isSameCover(book.coverHash, coverHash),
+      );
+      if (sameCover.length > 0) return toResult(book, sameCover);
     }
     return NOTHING;
   };

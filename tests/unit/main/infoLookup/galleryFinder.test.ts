@@ -194,6 +194,34 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
     expect(found.matched?.id).toBe(1);
   });
 
+  it("제목이 안 맞아도 표지가 같으면 확정하지 않고 후보로 올린다", async () => {
+    byCreator["artist:foo language:korean"] = [
+      gallery(1, "Aki no Hon", 28),
+      gallery(2, "Fuyu no Hon", 28),
+    ];
+    thumbnails[1] = SAME;
+
+    const found = await createGalleryFinder("korean").find(BOOK);
+
+    expect(found.matched).toBeNull();
+    expect(found.candidates).toMatchObject([
+      { gallery: { id: 1 }, sameCover: true },
+    ]);
+  });
+
+  it("작가가 여럿이면 앞 작가에서 못 찾았을 때 다음 작가로 찾는다", async () => {
+    byCreator["artist:foo language:korean"] = [gallery(1, "Aki no Hon", 30)];
+    byCreator["artist:bar language:korean"] = [gallery(2, "Natsu no Hon", 28)];
+    thumbnails[2] = SAME;
+
+    const found = await createGalleryFinder("korean").find({
+      ...BOOK,
+      name: "foo, bar-Natsu no Hon",
+    });
+
+    expect(found.matched?.id).toBe(2);
+  });
+
   it("읽다가 죽는 갤러리는 빼고 나머지로 찾는다", async () => {
     byCreator["artist:foo language:korean"] = [gallery(1, "Natsu no Hon", 28)];
     thumbnails[1] = SAME;

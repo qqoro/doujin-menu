@@ -8,11 +8,17 @@ export interface BookName {
 const toTagName = (name: string): string =>
   name.trim().toLowerCase().replace(/\s+/g, "_");
 
-/** "그룹 (작가)"는 작가를 먼저, 그룹을 다음으로 시도한다 */
+/**
+ * "그룹 (작가)"는 작가를 먼저, 그룹을 다음으로 시도한다.
+ * "작가, 작가"처럼 여럿이면 하나씩 따로 시도한다
+ */
 const toCreators = (raw: string): string[] => {
   const grouped = /^(.+?)\s*\((.+)\)$/.exec(raw.trim());
   const names = grouped ? [grouped[2], grouped[1]] : [raw];
-  return names.map(toTagName).filter(Boolean);
+  return names
+    .flatMap((name) => name.split(","))
+    .map(toTagName)
+    .filter(Boolean);
 };
 
 const splitTitles = (raw: string): string[] =>

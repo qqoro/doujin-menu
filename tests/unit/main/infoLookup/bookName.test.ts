@@ -38,6 +38,13 @@ describe("책 이름에서 작가와 제목 읽기", () => {
     ]);
   });
 
+  it("쉼표로 묶인 작가는 따로 나눈다", () => {
+    expect(parseBookName("Foo Bar, Baz-Natsu no Hon").creators).toEqual([
+      "foo_bar",
+      "baz",
+    ]);
+  });
+
   it("작가를 읽을 수 없으면 제목만 돌려준다", () => {
     expect(parseBookName("Natsu no Hon")).toEqual({
       creators: [],
