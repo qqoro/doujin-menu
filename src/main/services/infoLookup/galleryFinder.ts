@@ -118,6 +118,9 @@ export const createGalleryFinder = (language: string): GalleryFinder => {
         } catch (error) {
           // 목록에는 있는데 지워진 갤러리
           if (isNotFound(error)) return null;
+          // 태그가 없는 갤러리는 응답의 tags가 null이라 node-hitomi가 읽다가 죽는다.
+          // 그 갤러리만 빼지 않으면 같은 작가의 책이 전부 실패한다
+          if (error instanceof TypeError) return null;
           throw error;
         }
       }),

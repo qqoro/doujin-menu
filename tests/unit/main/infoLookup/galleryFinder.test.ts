@@ -194,6 +194,25 @@ describe("작가·제목·표지로 갤러리 찾기", () => {
     expect(found.matched?.id).toBe(1);
   });
 
+  it("읽다가 죽는 갤러리는 빼고 나머지로 찾는다", async () => {
+    byCreator["artist:foo language:korean"] = [gallery(1, "Natsu no Hon", 28)];
+    thumbnails[1] = SAME;
+    list.mockResolvedValueOnce([{ id: 1 }, { id: 2 }]);
+    const original = retrieve.getMockImplementation()!;
+    retrieve.mockImplementation(async (id: number) => {
+      if (id === 2) {
+        throw new TypeError(
+          "Cannot read properties of null (reading 'length')",
+        );
+      }
+      return original(id);
+    });
+
+    const found = await createGalleryFinder("korean").find(BOOK);
+
+    expect(found.matched?.id).toBe(1);
+  });
+
   it("404가 아닌 실패는 던지고, 다음 시도에서 다시 요청한다", async () => {
     byCreator["artist:foo language:korean"] = [gallery(1, "Natsu no Hon", 28)];
     thumbnails[1] = SAME;
