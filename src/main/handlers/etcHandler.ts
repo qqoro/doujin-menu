@@ -1,4 +1,3 @@
-import fg from "fast-glob";
 import fs from "fs/promises";
 import path from "path";
 import db from "../db/index.js";
@@ -6,6 +5,7 @@ import { hitomi } from "../services/hitomi/client.js";
 import { buildInfoContent } from "../services/hitomi/gallery.js";
 import type { InfoLookupPendingBook } from "../../types/ipc.js";
 import { scanFile } from "../services/bookScan/libraryScan.js";
+import { requestScan, whenScanIdle } from "../services/bookScan/scanJob.js";
 import {
   createGalleryFinder,
   type GalleryFinder,
@@ -18,9 +18,7 @@ import {
   type PendingLookup,
 } from "../services/infoLookup/pendingStore.js";
 import { startJob, type JobContext } from "../services/jobRegistry.js";
-import { toNativePath } from "../utils/libraryPath.js";
 import { zipHasEntry } from "../utils/zipPages.js";
-import { IGNORED_GLOBS } from "../utils/systemFolders.js";
 import {
   fileMtimeOrNull,
   innerInfoPathFor,
@@ -83,30 +81,6 @@ async function hasInfoFile({ itemPath, isArchive }: InfoTarget) {
     : (await fileMtimeOrNull(innerInfoPathFor(itemPath))) !== null;
 }
 
-/** 이름에 ID가 없는 책을 작가·제목·표지로 찾는 데 필요한 것 */
-export interface InfoLookup {
-  /** 스캔된 책. 키는 DB에 저장된 경로 */
-  books: Map<string, { pageCount: number; coverHash: string | null }>;
-  finder: GalleryFinder;
-}
-
-async function createInfoLookup(language: string): Promise<InfoLookup> {
-  const rows: {
-    path: string;
-    page_count: number;
-    cover_hash: string | null;
-  }[] = await db("Book").select("path", "page_count", "cover_hash");
-  return {
-    books: new Map(
-      rows.map((row) => [
-        row.path,
-        { pageCount: row.page_count, coverHash: row.cover_hash },
-      ]),
-    ),
-    finder: createGalleryFinder(language),
-  };
-}
-
 /** info.txt 일괄 생성을 시작한다. 이미 돌고 있으면 새로 시작하지 않는다 */
 export function handleGenerateMissingInfoFiles({
   pattern,
@@ -132,23 +106,29 @@ export function handleGenerateMissingInfoFiles({
 
   startJob(
     "infoGeneration",
-    { total: 0, current: 0, message: "대상을 찾는 중..." },
-    async (ctx) =>
-      generateMissingInfoFiles(
-        libraryFolders,
+    { total: 0, current: 0, message: "라이브러리를 스캔하는 중..." },
+    async (ctx) => {
+      // 대상을 DB에서 고르므로 먼저 맞춰 둔다. 앞서 만든 info가 아직 읽히지
+      // 않았으면 같은 책을 또 찾는다
+      requestScan(libraryFolders);
+      await whenScanIdle();
+      const result = await generateMissingInfoFiles(
         regex,
         ctx,
-        lookupLanguage ? await createInfoLookup(lookupLanguage) : undefined,
-      ),
+        lookupLanguage ? createGalleryFinder(lookupLanguage) : undefined,
+      );
+      if (result.createdCount > 0) requestScan(libraryFolders);
+      return result;
+    },
   );
   return { success: true };
 }
 
+/** ID가 없는 책들에 info.txt를 만든다. finder가 없으면 이름의 ID로만 만든다 */
 export async function generateMissingInfoFiles(
-  libraryFolders: string[],
   regex: RegExp,
   ctx: JobContext<"infoGeneration">,
-  lookup?: InfoLookup,
+  finder?: GalleryFinder,
 ) {
   let createdCount = 0;
   let notFoundCount = 0;
@@ -157,41 +137,29 @@ export async function generateMissingInfoFiles(
   let errorCount = 0;
   let processedCount = 0;
 
-  // 1. fast-glob로 모든 하위 폴더와 압축 파일 찾기 (중첩 폴더 포함)
-  const targets: InfoTarget[] = [];
-  for (const folderPath of libraryFolders) {
-    try {
-      const entries = await fg(["**/*"], {
-        cwd: folderPath,
-        absolute: true,
-        onlyFiles: false,
-        objectMode: true,
-        deep: 100,
-        ignore: IGNORED_GLOBS,
-      });
-      for (const entry of entries) {
-        if (entry.dirent.isDirectory()) {
-          targets.push({ itemPath: entry.path, isArchive: false });
-        } else if (entry.dirent.isFile() && isArchivePath(entry.path)) {
-          targets.push({ itemPath: entry.path, isArchive: true });
-        }
-      }
-    } catch (error) {
-      console.error(
-        `Error scanning library folder ${folderPath} with fast-glob:`,
-        error,
-      );
-    }
-  }
-
-  const total = targets.length;
+  const rows: {
+    path: string;
+    page_count: number;
+    cover_hash: string | null;
+    is_offline: number | boolean;
+  }[] = await db("Book")
+    .whereNull("hitomi_id")
+    .select("path", "page_count", "cover_hash", "is_offline");
+  const targets = rows
+    .filter((row) => !row.is_offline)
+    .map((row) => ({
+      itemPath: row.path,
+      isArchive: isArchivePath(row.path),
+      pageCount: row.page_count,
+      coverHash: row.cover_hash,
+    }));
 
   ctx.update(
-    { total, current: 0, message: "작업을 시작합니다..." },
+    { total: targets.length, current: 0, message: "작업을 시작합니다..." },
     { immediate: true },
   );
 
-  // 2. 각 항목에 대해 info.txt 생성. 압축 파일은 옆 파일로 쓴다
+  // ID가 없어도 손으로 쓴 info가 있는 책은 건드리지 않는다
   for (const target of targets) {
     processedCount++;
     const displayName = path.basename(target.itemPath);
@@ -207,9 +175,7 @@ export async function generateMissingInfoFiles(
           : displayName;
         const match = RegExp(regex).exec(name);
         const galleryId = match?.[1] ? parseInt(match[1], 10) : null;
-        // 책이 들어 있는 상위 폴더도 대상에 섞여 있다. 스캔된 책만 찾아본다
-        const book = lookup?.books.get(toNativePath(target.itemPath));
-        if (galleryId === null && !book) {
+        if (galleryId === null && !finder) {
           statusMessage = `건너뜀 (패턴 불일치): ${displayName}`;
           skippedCount++;
         } else {
@@ -220,7 +186,11 @@ export async function generateMissingInfoFiles(
                     matched: await hitomi.galleries.retrieve(galleryId),
                     candidates: [],
                   }
-                : await lookup!.finder.find({ name, ...book! });
+                : await finder!.find({
+                    name,
+                    pageCount: target.pageCount,
+                    coverHash: target.coverHash,
+                  });
             if (found.matched) {
               const infoFilePath = target.isArchive
                 ? sidecarPathFor(target.itemPath)
@@ -230,7 +200,7 @@ export async function generateMissingInfoFiles(
               createdCount++;
             } else if (found.candidates.length > 0) {
               pending.push({
-                path: toNativePath(target.itemPath),
+                path: target.itemPath,
                 candidates: found.candidates.map((candidate) => ({
                   id: candidate.gallery.id,
                   title: candidate.gallery.title.display,
@@ -264,7 +234,7 @@ export async function generateMissingInfoFiles(
     ctx.update({ current: processedCount, message: statusMessage });
   }
 
-  if (lookup) replacePendingLookups(pending);
+  if (finder) replacePendingLookups(pending);
 
   return {
     createdCount,

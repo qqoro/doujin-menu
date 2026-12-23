@@ -83,6 +83,7 @@ vi.mock("../../../src/main/services/bookScan/libraryScan.js", () => ({
 import {
   requestScan,
   resetScanJobForTest,
+  whenScanIdle,
 } from "../../../src/main/services/bookScan/scanJob.js";
 import {
   getJobStatus,
@@ -107,6 +108,26 @@ describe("스캔 대기열", () => {
     resetJobRegistryForTest();
     sent.length = 0;
     calls.length = 0;
+  });
+
+  it("whenScanIdle은 도는 중에 줄 선 폴더까지 끝나야 풀린다", async () => {
+    let idle = false;
+    requestScan(["A"]);
+    void whenScanIdle().then(() => (idle = true));
+    await settle();
+    requestScan(["B"]);
+
+    calls[0].finish();
+    await settle();
+    expect(idle).toBe(false);
+
+    calls[1].finish();
+    await settle();
+    expect(idle).toBe(true);
+  });
+
+  it("whenScanIdle은 스캔이 없으면 바로 풀린다", async () => {
+    await expect(whenScanIdle()).resolves.toBeUndefined();
   });
 
   it("폴더를 순서대로 하나씩 스캔하고 한 번만 끝났다고 알린다", async () => {

@@ -15,6 +15,7 @@ const queue: QueuedFolder[] = [];
 let current: QueuedFolder | null = null;
 let finishedFolders = 0;
 let activeCtx: JobContext<"scan"> | null = null;
+let idle: Promise<void> = Promise.resolve();
 
 const folderCount = () => finishedFolders + (current ? 1 : 0) + queue.length;
 
@@ -51,7 +52,16 @@ export function requestScan(
 function pump(): void {
   if (queue.length === 0) return;
   const started = startJob("scan", initialState(), runQueue);
-  if (started.started) void started.done.then(pump);
+  if (started.started) idle = started.done.then(pump);
+}
+
+/** 돌고 있는 스캔과 그 뒤에 줄 선 스캔이 모두 끝나면 풀린다 */
+export async function whenScanIdle(): Promise<void> {
+  let seen: Promise<void>;
+  do {
+    seen = idle;
+    await seen;
+  } while (seen !== idle);
 }
 
 function initialState(): ScanJobState {
@@ -167,4 +177,5 @@ export function resetScanJobForTest(): void {
   current = null;
   finishedFolders = 0;
   activeCtx = null;
+  idle = Promise.resolve();
 }

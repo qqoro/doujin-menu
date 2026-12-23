@@ -35,14 +35,22 @@ vi.mock("../../../src/main/services/bookScan/libraryScan.js", () => ({
   scanFile: (bookPath: string) => scanFile(bookPath),
 }));
 
+const requestScan = vi.fn((_folders: readonly string[]) => {});
+vi.mock("../../../src/main/services/bookScan/scanJob.js", () => ({
+  requestScan: (folders: readonly string[]) => requestScan(folders),
+  whenScanIdle: async () => {},
+}));
+
 const libraryFolders: string[] = [];
 vi.mock("../../../src/main/handlers/configHandler.js", () => ({
   store: { get: vi.fn(() => libraryFolders) },
 }));
 
+const broadcast = vi.fn((_channel: string, _payload?: unknown) => {});
 vi.mock("../../../src/main/utils/broadcast.js", () => ({
   sendTo: vi.fn(),
-  broadcast: vi.fn(),
+  broadcast: (channel: string, payload?: unknown) =>
+    broadcast(channel, payload),
 }));
 
 const retrieve = vi.fn(async (id: number) => ({ id }));
@@ -59,18 +67,37 @@ import {
   handleGenerateMissingInfoFiles,
   handleGetInfoLookupPending,
   handleResolveInfoLookup,
-  type InfoLookup,
 } from "../../../src/main/handlers/etcHandler.js";
+import type { GalleryFinder } from "../../../src/main/services/infoLookup/galleryFinder.js";
 import { installTestPlatform } from "../../../src/main/platform/test-utils.js";
 import { resetPendingLookupsForTest } from "../../../src/main/services/infoLookup/pendingStore.js";
 
 const PATTERN = String.raw`\((\d+)\)$`;
-const generate = (lookup?: InfoLookup) =>
-  generateMissingInfoFiles(
-    libraryFolders,
-    new RegExp(PATTERN),
-    { update: () => {} },
-    lookup,
+const update = vi.fn();
+const generate = (finder?: GalleryFinder) =>
+  generateMissingInfoFiles(new RegExp(PATTERN), { update }, finder);
+
+/** ID가 없는 책으로 스캔돼 있는 것처럼 DB에 올린다 */
+const addBook = (bookPath: string, extra: Record<string, unknown> = {}) => {
+  const id = 10 + bookRows.length;
+  bookRows.push({
+    id,
+    path: bookPath,
+    title: path.basename(bookPath).replace(/\.(cbz|zip)$/, ""),
+    cover_path: `/thumb/${id}.webp`,
+    page_count: 28,
+    cover_hash: "0000000000000000",
+    is_offline: 0,
+    ...extra,
+  });
+};
+
+const jobFinished = () =>
+  vi.waitFor(() =>
+    expect(broadcast).toHaveBeenCalledWith(
+      "job-finished",
+      expect.objectContaining({ kind: "infoGeneration", ok: true }),
+    ),
   );
 
 let lib: string;
@@ -86,6 +113,7 @@ async function createZip(zipPath: string, withInfo = false) {
     if (withInfo) archive.append(Buffer.from("제목: 안"), { name: "info.txt" });
     archive.finalize();
   });
+  addBook(zipPath);
 }
 
 describe("info.txt 일괄 생성", () => {
@@ -96,6 +124,10 @@ describe("info.txt 일괄 생성", () => {
 
   beforeEach(async () => {
     retrieve.mockClear();
+    requestScan.mockClear();
+    broadcast.mockClear();
+    update.mockClear();
+    bookRows.length = 0;
     for (const entry of await fs.readdir(lib)) {
       await fs.rm(path.join(lib, entry), { recursive: true, force: true });
     }
@@ -129,6 +161,25 @@ describe("info.txt 일괄 생성", () => {
     expect((result as { error: string }).error).toContain("잘못된 정규식");
   });
 
+  it("시작 전에 스캔하고, 만든 파일이 있으면 끝난 뒤 다시 스캔한다", async () => {
+    await createZip(path.join(lib, "작품 (130).cbz"));
+
+    handleGenerateMissingInfoFiles({ pattern: PATTERN, lookupLanguage: null });
+
+    await jobFinished();
+    expect(requestScan).toHaveBeenCalledTimes(2);
+    expect(requestScan).toHaveBeenCalledWith(libraryFolders);
+  });
+
+  it("만든 파일이 없으면 끝난 뒤에는 스캔하지 않는다", async () => {
+    await createZip(path.join(lib, "ID가 없는 작품.cbz"));
+
+    handleGenerateMissingInfoFiles({ pattern: PATTERN, lookupLanguage: null });
+
+    await jobFinished();
+    expect(requestScan).toHaveBeenCalledTimes(1);
+  });
+
   it("압축 안에 info.txt가 있으면 건너뛴다", async () => {
     const zipPath = path.join(lib, "작품 (124).zip");
     await createZip(zipPath, true);
@@ -146,6 +197,7 @@ describe("info.txt 일괄 생성", () => {
     await fs.writeFile(`${zipPath}.info.txt`, "제목: 옆");
     const folder = path.join(lib, "폴더 (126)");
     await fs.mkdir(folder);
+    addBook(folder);
     await fs.writeFile(`${folder}.info.txt`, "제목: 옆");
 
     const result = await generate();
@@ -157,6 +209,7 @@ describe("info.txt 일괄 생성", () => {
   it("폴더는 지금처럼 폴더 안에 info.txt를 만든다", async () => {
     const folder = path.join(lib, "폴더 (127)");
     await fs.mkdir(folder);
+    addBook(folder);
 
     const result = await generate();
 
@@ -168,15 +221,7 @@ describe("info.txt 일괄 생성", () => {
 
   describe("이름에 ID가 없는 책 찾기", () => {
     const find = vi.fn();
-    const lookupFor = (...bookPaths: string[]): InfoLookup => ({
-      books: new Map(
-        bookPaths.map((bookPath) => [
-          bookPath,
-          { pageCount: 28, coverHash: "0000000000000000" },
-        ]),
-      ),
-      finder: { find },
-    });
+    const finder = { find };
 
     const candidate = (id: number, sameCover = true) => ({
       gallery: {
@@ -192,7 +237,6 @@ describe("info.txt 일괄 생성", () => {
     beforeEach(() => {
       find.mockReset();
       scanFile.mockClear();
-      bookRows.length = 0;
       // 호출할 때마다 새 userData 폴더를 쓴다
       installTestPlatform();
       resetPendingLookupsForTest();
@@ -206,14 +250,7 @@ describe("info.txt 일괄 생성", () => {
         matched: null,
         candidates: [candidate(1), candidate(2)],
       });
-      bookRows.push({
-        id: 10,
-        path: zipPath,
-        title: "foo-Natsu no Hon",
-        cover_path: "/thumb/10.webp",
-        page_count: 28,
-      });
-      const result = await generate(lookupFor(zipPath));
+      const result = await generate(finder);
       return { zipPath, result };
     };
 
@@ -291,7 +328,7 @@ describe("info.txt 일괄 생성", () => {
       await handleResolveInfoLookup({ path: zipPath, galleryId: null });
       expect(await handleGetInfoLookupPending()).toEqual([]);
 
-      const again = await generate(lookupFor(zipPath));
+      const again = await generate(finder);
       expect(again.pendingCount).toBe(1);
       expect(await handleGetInfoLookupPending()).toEqual([]);
     });
@@ -308,7 +345,7 @@ describe("info.txt 일괄 생성", () => {
       await createZip(zipPath);
       find.mockResolvedValue({ matched: { id: 777 }, candidates: [] });
 
-      const result = await generate(lookupFor(zipPath));
+      const result = await generate(finder);
 
       expect(find).toHaveBeenCalledWith({
         name: "foo-Natsu no Hon",
@@ -326,7 +363,7 @@ describe("info.txt 일괄 생성", () => {
       await createZip(zipPath);
       find.mockResolvedValue({ matched: null, candidates: [] });
 
-      const result = await generate(lookupFor(zipPath));
+      const result = await generate(finder);
 
       expect(result).toMatchObject({ createdCount: 0, notFoundCount: 1 });
       await expect(fs.access(`${zipPath}.info.txt`)).rejects.toThrow();
@@ -336,22 +373,35 @@ describe("info.txt 일괄 생성", () => {
       const zipPath = path.join(lib, "foo-Natsu no Hon (128).cbz");
       await createZip(zipPath);
 
-      await generate(lookupFor(zipPath));
+      await generate(finder);
 
       expect(find).not.toHaveBeenCalled();
       expect(retrieve).toHaveBeenCalledWith(128);
     });
 
-    it("스캔된 책이 아닌 폴더는 찾지 않고 건너뛴다", async () => {
-      const zipPath = path.join(lib, "묶음", "foo-Natsu no Hon.cbz");
-      await fs.mkdir(path.dirname(zipPath));
+    it("오프라인인 책은 대상에서 뺀다", async () => {
+      const zipPath = path.join(lib, "foo-Natsu no Hon.cbz");
       await createZip(zipPath);
+      bookRows[0].is_offline = 1;
+
+      const result = await generate(finder);
+
+      expect(find).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ notFoundCount: 0, skippedCount: 0 });
+    });
+
+    it("진행률의 전체 수는 ID가 없는 책의 수다", async () => {
+      await createZip(path.join(lib, "foo-Aki no Hon.cbz"));
+      await createZip(path.join(lib, "foo-Natsu no Hon.cbz"));
+      await fs.mkdir(path.join(lib, "책이 아닌 폴더"));
       find.mockResolvedValue({ matched: null, candidates: [] });
 
-      const result = await generate(lookupFor(zipPath));
+      await generate(finder);
 
-      expect(find).toHaveBeenCalledTimes(1);
-      expect(result).toMatchObject({ notFoundCount: 1, skippedCount: 1 });
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ total: 2, current: 0 }),
+        { immediate: true },
+      );
     });
 
     it("한 권이 실패해도 다음 책으로 넘어간다", async () => {
@@ -363,7 +413,7 @@ describe("info.txt 일괄 생성", () => {
         .mockRejectedValueOnce(new Error("socket hang up"))
         .mockResolvedValueOnce({ matched: { id: 778 }, candidates: [] });
 
-      const result = await generate(lookupFor(first, second));
+      const result = await generate(finder);
 
       expect(result).toMatchObject({ createdCount: 1, errorCount: 1 });
     });

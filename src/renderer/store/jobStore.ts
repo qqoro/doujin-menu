@@ -120,11 +120,11 @@ export const useJobStore = defineStore("job", () => {
         `${createdCount}개 생성`,
         ...(pendingCount > 0 ? [`${pendingCount}개 확인 필요`] : []),
         ...(notFoundCount > 0 ? [`${notFoundCount}개 못 찾음`] : []),
-        `${skippedCount}개 건너뜀`,
-        `${errorCount}개 오류`,
+        ...(skippedCount > 0 ? [`${skippedCount}개 건너뜀`] : []),
+        ...(errorCount > 0 ? [`${errorCount}개 오류`] : []),
       ];
       toast.success("info.txt 파일 생성이 완료되었습니다.", {
-        description: `${counts.join(", ")}. 라이브러리를 스캔하면 반영됩니다.`,
+        description: counts.join(", "),
       });
     }
   };
