@@ -1,6 +1,8 @@
 import type { LibraryScanProgress } from "../../../types/ipc.js";
 import db from "../../db/index.js";
 import { log as console } from "../../platform/index.js";
+import { broadcast } from "../../utils/broadcast.js";
+import { restoreArchivedBooks } from "../bookArchive/archive.js";
 import { countBookEntries, scanBookEntries } from "./entryWalk.js";
 import { cleanupMissingBooks, relinkMovedBooks } from "./missingBooks.js";
 import {
@@ -92,6 +94,16 @@ export async function scanDirectory(
     // 삭제 직전에 루트 접근을 다시 확인한다
     const cleanupResult = await cleanupMissingBooks(directoryPath, foundPaths);
     progress.counts.deleted = cleanupResult.deleted;
+
+    // 다시 연결과 정리가 끝난 뒤여야 한다. 새 행에 먼저 돌려주면 그 행이 다시 연결에서
+    // 지워질 때 기록도 함께 사라진다
+    const restored = await db.transaction((trx) =>
+      restoreArchivedBooks(trx, newBookIds),
+    );
+    // 열람 기록이 다른 책 id로 옮겨 갔으니 읽음 기록 화면이 다시 읽어야 한다
+    if (restored.length > 0 || cleanupResult.deleted > 0) {
+      broadcast("book-history-updated");
+    }
 
     if (!cleanupResult.offline) {
       await db("LibraryFolderScan")

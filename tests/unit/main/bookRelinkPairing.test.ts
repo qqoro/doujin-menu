@@ -112,4 +112,28 @@ describe("pairRelocatedBooks", () => {
 
     expect(pairRelocatedBooks([missing], [added])).toEqual([]);
   });
+
+  it("지문이 같으면 수정 시각이 달라도 잇는다", () => {
+    const missing = book({ file_mtime: 1, fingerprint: "f1" });
+    const added = book({ file_mtime: 2, fingerprint: "f1" });
+
+    expect(pairRelocatedBooks([missing], [added])).toHaveLength(1);
+  });
+
+  it("수정 시각이 우연히 같은 책보다 지문이 같은 책을 먼저 잇는다", () => {
+    const missing = book({ fingerprint: "f1" });
+    const sameTime = book({ fingerprint: "f2" });
+    const sameContent = book({ file_mtime: 2, fingerprint: "f1" });
+
+    expect(pairRelocatedBooks([missing], [sameTime, sameContent])).toEqual([
+      expect.objectContaining({ addedId: sameContent.id }),
+    ]);
+  });
+
+  it("지문이 없는 책은 수정 시각 기준으로 계속 이어진다", () => {
+    const missing = book({ fingerprint: "f1" });
+    const added = book({ fingerprint: null });
+
+    expect(pairRelocatedBooks([missing], [added])).toHaveLength(1);
+  });
 });

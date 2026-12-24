@@ -4,6 +4,7 @@ import db from "../../db/index.js";
 import { generateThumbnailForBook } from "../../handlers/thumbnailHandler.js";
 import { log as console } from "../../platform/index.js";
 import { broadcast } from "../../utils/broadcast.js";
+import { restoreArchivedBooks } from "../bookArchive/archive.js";
 import { readBookFromDisk } from "./bookReader.js";
 import { writeScannedBook } from "./bookWriter.js";
 import { saveThumbnails } from "./thumbnailStage.js";
@@ -23,16 +24,22 @@ export async function scanFile(filePath: string): Promise<number | null> {
       // '파일 수정 날짜' 정렬 및 증분 스캔 캐시용 (폴더 크기는 의미가 없어 제외)
       file_mtime: stats.mtimeMs,
       file_size: stats.isFile() ? stats.size : undefined,
+      fingerprintFolder: true,
     });
 
     if (processedBook) {
-      const written = await db.transaction(async (trx) =>
-        writeScannedBook(
+      const written = await db.transaction(async (trx) => {
+        const result = await writeScannedBook(
           trx,
           processedBook,
           await trx("Book").where("path", processedBook.bookData.path).first(),
-        ),
-      );
+        );
+        const restored = result.created
+          ? await restoreArchivedBooks(trx, [result.bookId])
+          : [];
+        return { ...result, restored: restored.length > 0 };
+      });
+      if (written.restored) broadcast("book-history-updated");
 
       if (written.created) newBookId = written.bookId;
 

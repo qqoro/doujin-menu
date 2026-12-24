@@ -8,6 +8,7 @@ export interface RelinkCandidate {
   file_mtime: number | null;
   file_size: number | null;
   hitomi_id: string | null;
+  fingerprint?: string | null;
 }
 
 export interface RelinkPair {
@@ -33,6 +34,10 @@ function contentKey(book: RelinkCandidate): string | null {
     return `archive:${file_size}:${file_mtime}:${page_count}`;
   }
   return `folder:${file_mtime}:${page_count}`;
+}
+
+function fingerprintKey(book: RelinkCandidate): string | null {
+  return book.fingerprint ? `fingerprint:${book.fingerprint}` : null;
 }
 
 function hitomiKey(book: RelinkCandidate): string | null {
@@ -80,22 +85,25 @@ function pairOneToOne(
 /**
  * 한 번의 스캔에서 경로가 사라진 책과 새로 나타난 책을 짝짓는다.
  *
- * 내용 값으로 먼저 잇고, 남은 것끼리 hitomi id로 잇는다. 어느 단계든
- * 후보가 둘 이상이면 잇지 않는다 — 틀리게 잇느니 새 책으로 두는 편이 낫다.
+ * 지문, 내용 값, hitomi id 순으로 잇고, 앞 단계에서 이어진 책은 뒤 단계에서 뺀다.
+ * 지문이 아직 없는 책(폴더 책은 스캔 뒤에 채운다)은 뒤의 두 기준이 받친다.
+ * 어느 단계든 후보가 둘 이상이면 잇지 않는다 — 틀리게 잇느니 새 책으로 두는 편이 낫다.
  */
 export function pairRelocatedBooks(
   missing: RelinkCandidate[],
   added: RelinkCandidate[],
 ): RelinkPair[] {
-  const byContent = pairOneToOne(missing, added, contentKey);
-
-  const pairedMissing = new Set(byContent.map((pair) => pair.missingId));
-  const pairedAdded = new Set(byContent.map((pair) => pair.addedId));
-  const byHitomi = pairOneToOne(
-    missing.filter((book) => !pairedMissing.has(book.id)),
-    added.filter((book) => !pairedAdded.has(book.id)),
-    hitomiKey,
-  );
-
-  return [...byContent, ...byHitomi];
+  const pairs: RelinkPair[] = [];
+  for (const keyOf of [fingerprintKey, contentKey, hitomiKey]) {
+    const pairedMissing = new Set(pairs.map((pair) => pair.missingId));
+    const pairedAdded = new Set(pairs.map((pair) => pair.addedId));
+    pairs.push(
+      ...pairOneToOne(
+        missing.filter((book) => !pairedMissing.has(book.id)),
+        added.filter((book) => !pairedAdded.has(book.id)),
+        keyOf,
+      ),
+    );
+  }
+  return pairs;
 }

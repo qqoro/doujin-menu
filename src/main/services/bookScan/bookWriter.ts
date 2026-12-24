@@ -91,6 +91,8 @@ export async function writeScannedBook(
     file_mtime: bookData.file_mtime ?? null,
     file_size: bookData.file_size ?? null,
     info_mtime: bookData.info_mtime ?? null,
+    // 다시 읽었다는 것은 내용이 바뀌었을 수 있다는 뜻이라, 못 구했으면 비워서 다시 채우게 한다
+    fingerprint: bookData.fingerprint ?? null,
   };
 
   let bookId: number;

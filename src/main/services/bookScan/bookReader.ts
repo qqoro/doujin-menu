@@ -5,6 +5,7 @@ import { Book } from "../../db/types.js";
 import { log as console } from "../../platform/index.js";
 import { ParsedMetadata, parseInfoTxt } from "../../parsers/infoTxtParser.js";
 import { innerInfoPathFor, sidecarPathFor } from "../bookInfo/infoFile.js";
+import { computeFingerprint } from "../bookFingerprint/fingerprint.js";
 import { cleanValue } from "./bookWriter.js";
 import { countFolderImages, folderInfoMtime } from "./scanCache.js";
 import { extractInfoTxtAndImageCountFromZip } from "./zipBook.js";
@@ -18,12 +19,15 @@ export async function readBookFromDisk(
     name,
     file_mtime,
     file_size,
+    fingerprintFolder = false,
   }: {
     isDirectory: boolean;
     isFile: boolean;
     name: string;
     file_mtime?: number | null;
     file_size?: number | null;
+    // 폴더 책의 지문은 이미지를 읽어야 해서 라이브러리 스캔은 뒤로 미룬다
+    fingerprintFolder?: boolean;
   },
 ) {
   // 1. 반환할 책 데이터, 커버 경로, 메타데이터 객체를 초기화합니다.
@@ -85,6 +89,9 @@ export async function readBookFromDisk(
         // 폴더 자체 mtime — '파일 수정 날짜' 정렬과 증분 스캔 캐시 키 (폴더 크기는 의미가 없어 저장하지 않음)
         file_mtime: file_mtime ?? null,
         info_mtime: await folderInfoMtime(itemPath),
+        fingerprint: fingerprintFolder
+          ? await computeFingerprint(itemPath)
+          : null,
       };
     }
   } else if (isFile) {
@@ -92,8 +99,11 @@ export async function readBookFromDisk(
     const ext = path.extname(name).toLowerCase();
     if (ext === ".cbz" || ext === ".zip") {
       // ZIP을 한 번 열어 info.txt와 이미지 개수를 동시에 수집합니다.
-      const { infoTxt: infoTxtContent, imageCount: pageCount } =
-        await extractInfoTxtAndImageCountFromZip(itemPath);
+      const {
+        infoTxt: infoTxtContent,
+        imageCount: pageCount,
+        fingerprint,
+      } = await extractInfoTxtAndImageCountFromZip(itemPath);
       if (infoTxtContent && !sidecarUsed) {
         infoMetadata = parseInfoTxt(infoTxtContent);
       }
@@ -112,6 +122,7 @@ export async function readBookFromDisk(
           file_mtime: file_mtime ?? null,
           file_size: file_size ?? null,
           info_mtime,
+          fingerprint,
         };
       } else {
         // 이미지가 없는 ZIP 파일은 건너뜁니다.

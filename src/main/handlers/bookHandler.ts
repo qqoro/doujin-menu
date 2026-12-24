@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import type { Knex } from "knex";
 import type { Book, FilterParams } from "../../types/ipc.js";
 import db from "../db/index.js";
+import { clearArchivedHistory } from "../services/bookArchive/archive.js";
 import { applySearchTerms } from "../services/bookSearch/searchConditions.js";
 import { parseSearchQuery } from "../services/bookSearch/searchQuery.js";
 import { READ_STATUS_CONDITIONS } from "../services/readStatus.js";
@@ -907,6 +908,7 @@ export const handleClearBookHistory = async () => {
     await db.transaction(async (trx) => {
       await trx("BookHistory").del();
       await trx("Book").update({ last_read_at: null });
+      await clearArchivedHistory(trx);
     });
     return { success: true };
   } catch (error) {

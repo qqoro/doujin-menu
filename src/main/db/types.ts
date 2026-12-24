@@ -19,6 +19,8 @@ export interface Book {
   file_size?: number | null;
   // 압축 책 옆 파일(<파일명>.info.txt)의 mtime. 없으면 null
   info_mtime?: number | null;
+  // 내용 지문. 아직 계산하지 않았거나 읽지 못했으면 null
+  fingerprint?: string | null;
   artists?: Artist[];
   tags?: Tag[];
   groups?: Group[];

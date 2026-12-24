@@ -3,6 +3,7 @@ import db from "../../db/index.js";
 import { log } from "../../platform/index.js";
 import { broadcast } from "../../utils/broadcast.js";
 import { whereUnderPath } from "../../utils/libraryPath.js";
+import { fillMissingFingerprints } from "../bookFingerprint/backfill.js";
 import { isJobRunning, startJob, type JobContext } from "../jobRegistry.js";
 import { scanDirectory } from "./libraryScan.js";
 
@@ -169,6 +170,8 @@ async function runQueue(ctx: JobContext<"scan">): Promise<ScanJobResult> {
 
   // 목록 화면은 이 신호로만 다시 읽는다. 표지까지 만든 뒤에 보낸다
   broadcast("books-updated");
+  // 폴더 책과 예전부터 있던 책의 지문은 여기서 채운다. 스캔 결과는 기다리지 않는다
+  void fillMissingFingerprints();
   return result;
 }
 

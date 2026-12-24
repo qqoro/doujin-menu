@@ -135,4 +135,26 @@ describe("handleRemoveLibraryFolder", () => {
       1,
     );
   });
+
+  it("제거한 폴더에서 읽던 책의 기록은 보관해 두고, 손대지 않은 책은 그냥 지운다", async () => {
+    const read = await seedBook(db, {
+      path: "D:\\Comics\\a",
+      is_favorite: true,
+      fingerprint: "a".repeat(32),
+    });
+    await db("BookHistory").insert({ book_id: read.id });
+    await seedBook(db, {
+      path: "D:\\Comics\\b",
+      fingerprint: "b".repeat(32),
+    });
+
+    await handleRemoveLibraryFolder("D:\\Comics");
+
+    expect(await db("Book")).toHaveLength(0);
+    const archived = await db("BookArchive");
+    expect(archived).toHaveLength(1);
+    expect(archived[0].fingerprint).toBe("a".repeat(32));
+    expect(archived[0].is_favorite).toBe(1);
+    expect(await db("BookArchiveHistory")).toHaveLength(1);
+  });
 });

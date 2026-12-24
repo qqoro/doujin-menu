@@ -13,6 +13,7 @@ import type {
 import db, { closeDbConnection } from "../db/index.js";
 import { broadcast } from "../utils/broadcast.js";
 import { isPathUnder, whereUnderPath } from "../utils/libraryPath.js";
+import { archiveBooks } from "../services/bookArchive/archive.js";
 import { requestScan } from "../services/bookScan/scanJob.js";
 
 // 라이브러리 뷰 설정 타입
@@ -359,6 +360,11 @@ async function deleteBooksInFolder(folderPath: string) {
       .select("id", "path", "cover_path")
       .where(whereUnderPath("path", folderPath));
 
+    await archiveBooks(
+      trx,
+      booksToDelete.map((book) => book.id),
+    );
+
     for (const book of booksToDelete) {
       await trx("BookArtist").where("book_id", book.id).del();
       await trx("BookTag").where("book_id", book.id).del();
@@ -392,6 +398,7 @@ export const handleRemoveLibraryFolder = async (folderPath: string) => {
     await deleteBooksInFolder(folderPath); // 분리된 함수 호출
     store.set("libraryFolders", newFolders);
     broadcast("books-updated");
+    broadcast("book-history-updated");
     return { success: true, folders: newFolders };
   } catch (error) {
     log.error(

@@ -3,6 +3,10 @@ import yauzl from "yauzl";
 import { log as console } from "../../platform/index.js";
 import { isImageFile } from "../../utils/imageFiles.js";
 import { readZipPage } from "../../utils/zipPages.js";
+import {
+  fingerprintFromZipEntries,
+  type ZipImageEntry,
+} from "../bookFingerprint/fingerprint.js";
 
 // 엔트리 순서상 첫 이미지를 쓰면 압축 순서에 따라 표지가 1페이지와 어긋난다.
 export async function extractCoverFromZip(
@@ -20,12 +24,17 @@ export async function extractCoverFromZip(
   return outputPath;
 }
 
-// ZIP 파일을 한 번 열어 info.txt 내용과 이미지 개수를 단일 엔트리 순회로 동시에 수집한다.
+// ZIP 파일을 한 번 열어 info.txt 내용, 이미지 개수, 내용 지문을 단일 엔트리 순회로 동시에 수집한다.
 export async function extractInfoTxtAndImageCountFromZip(
   zipPath: string,
-): Promise<{ infoTxt: string | null; imageCount: number }> {
+): Promise<{
+  infoTxt: string | null;
+  imageCount: number;
+  fingerprint: string | null;
+}> {
   return new Promise((resolve) => {
     let imageCount = 0;
+    const imageEntries: ZipImageEntry[] = [];
     let infoTxt: string | null = null;
     let infoFound = false; // info.txt 엔트리를 발견했는지 여부
     let infoStreamDone = false; // info.txt 읽기 스트림이 완료(성공/실패)되었는지 여부
@@ -47,14 +56,18 @@ export async function extractInfoTxtAndImageCountFromZip(
             // 이미 닫혀 있거나 닫기 불가능한 경우 무시
           }
         }
-        resolve({ infoTxt, imageCount });
+        resolve({
+          infoTxt,
+          imageCount,
+          fingerprint: fingerprintFromZipEntries(imageEntries),
+        });
       }
     };
 
     yauzl.open(zipPath, { lazyEntries: true }, (err, zipfile) => {
       if (err) {
         console.error(`[Main] ZIP 파일 열기 오류 ${zipPath}:`, err);
-        return resolve({ infoTxt: null, imageCount: 0 });
+        return resolve({ infoTxt: null, imageCount: 0, fingerprint: null });
       }
       openedZipfile = zipfile;
 
@@ -62,6 +75,11 @@ export async function extractInfoTxtAndImageCountFromZip(
         // 이미지 개수 카운트 (처음부터 끝까지 모든 엔트리 누적)
         if (!entry.fileName.endsWith("/") && isImageFile(entry.fileName)) {
           imageCount++;
+          imageEntries.push({
+            fileName: entry.fileName,
+            size: entry.uncompressedSize,
+            crc32: entry.crc32,
+          });
         }
 
         // info.txt를 발견하면 백그라운드로 읽기 시작하고, 순회는 멈추지 않고 계속 진행.
@@ -116,7 +134,8 @@ export async function extractInfoTxtAndImageCountFromZip(
           } catch {
             // 이미 닫혀 있는 경우 무시
           }
-          resolve({ infoTxt, imageCount });
+          // 목록을 끝까지 읽지 못했으니 지문은 만들지 않는다
+          resolve({ infoTxt, imageCount, fingerprint: null });
         }
       });
 

@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import db from "../../db/index.js";
 import { log as console } from "../../platform/index.js";
 import { whereUnderPath } from "../../utils/libraryPath.js";
+import { archiveBooks } from "../bookArchive/archive.js";
 import { fileMtimeOrNull, sidecarPathFor } from "../bookInfo/infoFile.js";
 import { pairRelocatedBooks, type RelinkPair } from "../bookRelink/pairing.js";
 import { BOOK_RELATION_TABLES } from "./bookWriter.js";
@@ -25,7 +26,15 @@ export async function relinkMovedBooks(
   if (!(await isLibraryRootReady(directoryPath))) return [];
 
   const rows = await db("Book")
-    .select("id", "path", "page_count", "file_mtime", "file_size", "hitomi_id")
+    .select(
+      "id",
+      "path",
+      "page_count",
+      "file_mtime",
+      "file_size",
+      "hitomi_id",
+      "fingerprint",
+    )
     .where(whereUnderPath("path", directoryPath));
   const addedIdSet = new Set(addedIds);
   const missing = rows.filter((row) => !foundPaths.has(row.path));
@@ -98,12 +107,18 @@ export async function cleanupMissingBooks(
       (book) => !foundPaths.has(book.path),
     );
 
+    await archiveBooks(
+      trx,
+      booksToDelete.map((book) => book.id),
+    );
+
     for (const book of booksToDelete) {
       await trx("BookArtist").where("book_id", book.id).del();
       await trx("BookTag").where("book_id", book.id).del();
       await trx("BookSeries").where("book_id", book.id).del();
       await trx("BookGroup").where("book_id", book.id).del();
       await trx("BookCharacter").where("book_id", book.id).del();
+      await trx("BookHistory").where("book_id", book.id).del();
       await trx("Book").where("id", book.id).del();
       deletedCount++;
 
