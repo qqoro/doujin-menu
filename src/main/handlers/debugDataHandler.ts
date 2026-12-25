@@ -7,7 +7,7 @@ import db from "../db/index.js";
 import type { Config } from "./configHandler.js";
 import { getDbPath, store as configStore } from "./configHandler.js";
 
-function formatDate(date: Date): string {
+export function formatDate(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
@@ -61,8 +61,13 @@ async function buildSystemInfo(): Promise<string> {
     "| 항목 | 값 |",
     "|------|-----|",
     `| 앱 버전 | ${platform().app.version} |`,
-    `| Electron | ${process.versions.electron} |`,
-    `| Chrome | ${process.versions.chrome} |`,
+    // 서버 빌드는 Electron 없이 Node로만 돈다
+    ...(process.versions.electron
+      ? [
+          `| Electron | ${process.versions.electron} |`,
+          `| Chrome | ${process.versions.chrome} |`,
+        ]
+      : ["| 실행 형태 | 서버 |"]),
     `| Node.js | ${process.versions.node} |`,
     `| 포터블 | ${process.env.PORTABLE_EXECUTABLE_DIR ? "예" : "아니요"} |`,
     `| 플랫폼 | ${os.platform()} |`,
@@ -101,6 +106,8 @@ export async function writeDebugArchive(
     const output = createWriteStream(savePath);
     const archive = new ZipArchive({ zlib: { level: 9 } });
     output.on("close", () => resolve());
+    // 받는 곳이 없으면 폴더가 없을 때 호출한 쪽이 끝없이 기다린다
+    output.on("error", reject);
     archive.on("error", reject);
     archive.pipe(output);
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
+import { downloadFromServer, uploadToServer } from "@/lib/serverFiles";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,7 +28,7 @@ import LicenseViewDialog from "@/components/feature/settings/LicenseViewDialog.v
 import { Icon } from "@iconify/vue";
 import { onMounted, ref } from "vue";
 import { toast } from "vue-sonner";
-import { ipcRenderer } from "@/api";
+import { ipcRenderer, WEB_CLIENT_ID } from "@/api";
 import { clearTempThumbnailCache } from "@/lib/tempThumbnailCache";
 import { useQueryClient } from "@tanstack/vue-query";
 
@@ -117,6 +118,11 @@ const handleSetPassword = async () => {
 
 // 데이터베이스 백업
 const backupDatabase = async () => {
+  // 서버에는 폴더 선택 창이 없어 ZIP 하나로 내려받는다
+  if (IS_SERVER) {
+    downloadFromServer("backup");
+    return;
+  }
   toast.info("데이터베이스 백업을 시작합니다...");
   const result = await ipcRenderer.invoke("backup-database");
   if (result.success) {
@@ -131,7 +137,33 @@ const backupDatabase = async () => {
 };
 
 // 데이터베이스 복원
+const restoreInput = ref<HTMLInputElement | null>(null);
+const isRestoring = ref(false);
+
+const restoreFromFile = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  // 같은 파일을 다시 고를 수 있게 비운다
+  input.value = "";
+  if (!file) return;
+  isRestoring.value = true;
+  try {
+    await uploadToServer("restore", file, WEB_CLIENT_ID);
+    toast.success("복원했습니다. 서버가 다시 시작됩니다.");
+  } catch (error) {
+    toast.error("데이터베이스 복원에 실패했습니다.", {
+      description: (error as Error).message,
+    });
+  } finally {
+    isRestoring.value = false;
+  }
+};
+
 const restoreDatabase = async () => {
+  if (IS_SERVER) {
+    restoreInput.value?.click();
+    return;
+  }
   toast.info(
     "데이터베이스와 설정 파일 복원을 시작합니다. DB 파일과 config.json 파일이 함께 있는 폴더를 선택해주세요. 앱이 재시작됩니다.",
   );
@@ -277,7 +309,7 @@ const resetAllData = async () => {
       </CardFooter>
     </Card>
 
-    <Card v-if="!IS_REMOTE">
+    <Card v-if="!IS_REMOTE || IS_SERVER">
       <CardHeader>
         <CardTitle>데이터 유지보수</CardTitle>
         <CardDescription
@@ -285,10 +317,36 @@ const resetAllData = async () => {
         >
       </CardHeader>
       <CardContent class="space-y-4">
-        <SettingItem title="데이터베이스">
+        <SettingItem
+          title="데이터베이스"
+          :subtitle="
+            IS_SERVER
+              ? '복원하면 지금 데이터가 백업 파일의 내용으로 바뀌고 서버가 다시 시작됩니다.'
+              : undefined
+          "
+        >
           <div class="flex gap-2">
             <Button variant="outline" @click="backupDatabase">백업</Button>
-            <Button variant="outline" @click="restoreDatabase">복원</Button>
+            <Button
+              variant="outline"
+              :disabled="isRestoring"
+              @click="restoreDatabase"
+            >
+              <Icon
+                v-if="isRestoring"
+                icon="svg-spinners:ring-resize"
+                class="h-4 w-4"
+              />
+              복원
+            </Button>
+            <input
+              v-if="IS_SERVER"
+              ref="restoreInput"
+              type="file"
+              accept=".zip"
+              class="hidden"
+              @change="restoreFromFile"
+            />
           </div>
         </SettingItem>
       </CardContent>

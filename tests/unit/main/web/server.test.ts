@@ -842,4 +842,120 @@ describe("startWebServer", () => {
       });
     });
   });
+
+  describe("파일 내려받기와 올리기", () => {
+    const received: string[] = [];
+    let files: WebServerHandle;
+    let filesBase: string;
+    let downloadPath: string;
+
+    beforeAll(async () => {
+      files = await startWebServer(
+        options({
+          downloads: {
+            report: async (params) => {
+              downloadPath = path.join(root, "report.tmp");
+              await fs.writeFile(downloadPath, `db=${params.get("includeDb")}`);
+              return { filePath: downloadPath, filename: "report.dmd" };
+            },
+            broken: async () => {
+              throw new Error("만들지 못함");
+            },
+          },
+          uploads: {
+            restore: async (body) => {
+              let text = "";
+              for await (const chunk of body) text += String(chunk);
+              if (text === "bad") throw new Error("백업 파일이 아닙니다.");
+              received.push(text);
+              return { success: true };
+            },
+          },
+        }),
+      );
+      filesBase = `http://127.0.0.1:${files.port}`;
+    });
+    afterAll(() => files.close());
+
+    it("내려받기는 첨부 파일로 보내고 임시 파일을 지운다", async () => {
+      const res = await fetch(`${filesBase}/api/download/report?includeDb=1`, {
+        headers: { cookie: COOKIE },
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-disposition")).toBe(
+        'attachment; filename="report.dmd"',
+      );
+      expect(await res.text()).toBe("db=1");
+      await vi.waitFor(async () => {
+        await expect(fs.stat(downloadPath)).rejects.toThrow();
+      });
+    });
+
+    it("로그인하지 않으면 내려받기도 올리기도 401", async () => {
+      const download = await fetch(`${filesBase}/api/download/report`);
+      expect(download.status).toBe(401);
+      const upload = await fetch(`${filesBase}/api/upload/restore`, {
+        method: "POST",
+        headers: { "x-client-id": "c1" },
+        body: "x",
+      });
+      expect(upload.status).toBe(401);
+      expect(received).toEqual([]);
+    });
+
+    it("없는 이름은 404, 만들다 실패하면 500", async () => {
+      const headers = { cookie: COOKIE };
+      expect(
+        (await fetch(`${filesBase}/api/download/nope`, { headers })).status,
+      ).toBe(404);
+      const broken = await fetch(`${filesBase}/api/download/broken`, {
+        headers,
+      });
+      expect(broken.status).toBe(500);
+      expect(await broken.json()).toEqual({ error: "만들지 못함" });
+    });
+
+    it("올리기는 본문을 넘기고 결과를 돌려준다", async () => {
+      const res = await fetch(`${filesBase}/api/upload/restore`, {
+        method: "POST",
+        headers: { cookie: COOKIE, "x-client-id": "c1" },
+        body: "backup-bytes",
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ result: { success: true } });
+      expect(received).toEqual(["backup-bytes"]);
+    });
+
+    it("올리기는 x-client-id가 없으면 거절하고, 거절 이유를 그대로 전한다", async () => {
+      const noHeader = await fetch(`${filesBase}/api/upload/restore`, {
+        method: "POST",
+        headers: { cookie: COOKIE },
+        body: "backup-bytes",
+      });
+      expect(noHeader.status).toBe(403);
+
+      const bad = await fetch(`${filesBase}/api/upload/restore`, {
+        method: "POST",
+        headers: { cookie: COOKIE, "x-client-id": "c1" },
+        body: "bad",
+      });
+      expect(bad.status).toBe(500);
+      expect(await bad.json()).toEqual({ error: "백업 파일이 아닙니다." });
+    });
+
+    it("내려받기·올리기를 주지 않은 서버(PC 앱)에는 그 경로가 없다", async () => {
+      const download = await request({
+        path: "/api/download/backup",
+        headers: { cookie: COOKIE },
+      });
+      expect(download.status).toBe(404);
+      const upload = await request({
+        method: "POST",
+        path: "/api/upload/restore",
+        headers: { cookie: COOKIE, "x-client-id": "c1" },
+        body: "x",
+      });
+      expect(upload.status).toBe(404);
+    });
+  });
 });

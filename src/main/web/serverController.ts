@@ -7,6 +7,11 @@ import {
 } from "./deviceRegistry.js";
 import { createPasswordAuth } from "./passwordAuth.js";
 import { startWebServer, type WebServerHandle } from "./server.js";
+import {
+  createBackupDownload,
+  createDebugDownload,
+  restoreFromUpload,
+} from "./serverMaintenance.js";
 import { serverWebPolicy } from "./webPolicy.js";
 
 const MEDIA_FOLDERS = [
@@ -65,6 +70,11 @@ export async function startServer(options: {
     // 모든 데이터 요청이 기기 쿠키를 요구하고, 그 쿠키는 다른 도메인 이름으로 전송되지 않는다
     checkHost: false,
     trustForwardedProto: true,
+    downloads: {
+      "debug-data": createDebugDownload,
+      backup: createBackupDownload,
+    },
+    uploads: { restore: restoreFromUpload },
   });
   handle = started;
   log.info(

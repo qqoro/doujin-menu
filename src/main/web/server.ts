@@ -2,6 +2,7 @@ import { createReadStream } from "fs";
 import fs from "fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "http";
 import path from "path";
+import type { Readable } from "stream";
 import type { MobileRoute } from "../../types/ipc.js";
 import { ehGalleryThumbs } from "../services/ehentai/galleryThumbs.js";
 import { ehRemotePages } from "../services/ehentai/remotePages.js";
@@ -55,6 +56,12 @@ const PAIR_FAILURE_STATUS: Record<PairFailure, number> = {
   closed: 403,
 };
 
+/** 내려보낼 임시 파일. 보낸 뒤 지운다 */
+export interface DownloadFile {
+  filePath: string;
+  filename: string;
+}
+
 export interface WebServerOptions {
   port: number;
   /** 기본은 루프백. 와이파이로 열 때만 "0.0.0.0"을 넘긴다 */
@@ -70,6 +77,13 @@ export interface WebServerOptions {
   trustForwardedProto?: boolean;
   /** 직접 입력한 접속 주소. Host 허용, 경로 분류, Secure 판단에 쓴다 */
   customOrigin?: () => { hostname: string; secure: boolean } | null;
+  /** `GET /api/download/<이름>`으로 내려받는 파일. 요청마다 임시 파일을 만들어 돌려준다 */
+  downloads?: Record<
+    string,
+    (params: URLSearchParams) => Promise<DownloadFile>
+  >;
+  /** `POST /api/upload/<이름>`으로 올리는 파일. 요청 본문을 그대로 넘긴다 */
+  uploads?: Record<string, (body: Readable) => Promise<unknown>>;
 }
 
 export interface WebServerHandle {
@@ -311,6 +325,62 @@ export function startWebServer(
     pipeFile(filePath, res);
   };
 
+  const handleDownload = async (
+    res: ServerResponse,
+    name: string,
+    params: URLSearchParams,
+  ) => {
+    const source = options.downloads?.[name];
+    if (!source) {
+      res.writeHead(404).end();
+      return;
+    }
+    let file: DownloadFile;
+    try {
+      file = await source(params);
+    } catch (error) {
+      sendJson(res, 500, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+    const remove = () => void fs.unlink(file.filePath).catch(() => {});
+    res.on("close", remove);
+    const { size } = await fs.stat(file.filePath);
+    res.writeHead(200, {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": size,
+      "Content-Disposition": `attachment; filename="${encodeURIComponent(file.filename)}"`,
+      "Cache-Control": "no-store",
+    });
+    pipeFile(file.filePath, res);
+  };
+
+  const handleUpload = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    name: string,
+  ) => {
+    // invoke와 같은 이유로 비표준 헤더를 요구해 다른 출처의 요청을 막는다
+    const clientId = req.headers["x-client-id"];
+    if (typeof clientId !== "string" || !clientId) {
+      sendJson(res, 403, { error: "허용되지 않은 요청입니다." });
+      return;
+    }
+    const sink = options.uploads?.[name];
+    if (!sink) {
+      sendJson(res, 404, { error: `알 수 없는 업로드: ${name}` });
+      return;
+    }
+    try {
+      sendJson(res, 200, { result: await sink(req) });
+    } catch (error) {
+      sendJson(res, 500, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
   const handleStatic = async (
     res: ServerResponse,
     dir: string,
@@ -417,6 +487,14 @@ export function startWebServer(
       const invokeMatch = /^\/api\/invoke\/([^/]+)$/.exec(pathname);
       if (invokeMatch && req.method === "POST") {
         return handleInvoke(req, res, decodeURIComponent(invokeMatch[1]));
+      }
+      const downloadMatch = /^\/api\/download\/([^/]+)$/.exec(pathname);
+      if (downloadMatch && req.method === "GET") {
+        return handleDownload(res, downloadMatch[1], url.searchParams);
+      }
+      const uploadMatch = /^\/api\/upload\/([^/]+)$/.exec(pathname);
+      if (uploadMatch && req.method === "POST") {
+        return handleUpload(req, res, uploadMatch[1]);
       }
       if (pathname === "/api/events" && deviceId) {
         return handleEvents(

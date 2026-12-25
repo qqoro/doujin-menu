@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
+import { downloadFromServer } from "@/lib/serverFiles";
 import { SERVER_UPDATE_COMMAND } from "@/lib/serverUpdate";
 import * as api from "@/api";
 import { ipcRenderer } from "@/api";
@@ -43,6 +44,14 @@ const exportIncludeDb = ref(true);
 const exportDebug = useExportDebugData();
 
 const handleExport = async () => {
+  // 서버에는 저장 창이 없어 브라우저가 내려받는다
+  if (IS_SERVER) {
+    downloadFromServer("debug-data", {
+      includeDb: exportIncludeDb.value ? "1" : "0",
+    });
+    showExportDialog.value = false;
+    return;
+  }
   try {
     const result = await exportDebug.mutateAsync(exportIncludeDb.value);
     if (result.success) {
@@ -356,7 +365,7 @@ onMounted(async () => {
         <CardTitle>버그 제보 · 건의</CardTitle>
         <CardDescription class="break-keep">
           {{
-            IS_REMOTE
+            IS_REMOTE && !IS_SERVER
               ? "GitHub 이슈로 등록할 수 있습니다."
               : "GitHub 이슈로 등록하거나, GitHub 계정 없이 앱에서 바로 보낼 수 있습니다."
           }}
@@ -379,7 +388,7 @@ onMounted(async () => {
             이동
           </Button>
         </div>
-        <template v-if="!IS_REMOTE">
+        <template v-if="!IS_REMOTE || IS_SERVER">
           <div class="grid grid-cols-3 items-center gap-4">
             <div class="col-span-2">
               <Label for="export-debug-data" class="font-medium"

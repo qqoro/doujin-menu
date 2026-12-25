@@ -86,6 +86,12 @@ describe("buildSettingsDump", () => {
 });
 
 describe("writeDebugArchive", () => {
+  it("저장할 폴더가 없으면 기다리게 두지 않고 실패한다", async () => {
+    await expect(
+      writeDebugArchive(join(tempDir, "missing", "out.dmd"), false),
+    ).rejects.toThrow();
+  });
+
   beforeEach(() => raw.mockClear());
 
   it("시스템 정보, 설정, 로그를 묶는다", async () => {

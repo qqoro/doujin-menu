@@ -94,6 +94,8 @@ const { userData } = platform().paths;
 const tempThumbnailDir = path.join(userData, "downloader_temp_thumbnails");
 await fs.mkdir(tempThumbnailDir, { recursive: true });
 await fs.mkdir(path.join(userData, "temp_cover"), { recursive: true });
+// 디버그 파일과 백업이 여기에 잠깐 쓰인다. PC와 달리 미리 있는 폴더가 아니다
+await fs.mkdir(platform().paths.temp, { recursive: true });
 void pruneTempThumbnails(tempThumbnailDir);
 
 const server = await startServer({
