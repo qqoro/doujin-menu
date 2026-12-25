@@ -77,7 +77,7 @@ export const flattenPages = (
   return result;
 };
 
-/** `<input type="date">` 값이 EX 날짜 이동에 쓸 수 있는 형식인지 */
+/** 값이 EX 날짜 이동에 쓸 수 있는 형식(YYYY-MM-DD)인지 */
 export const isSeekDate = (value: string): boolean =>
   /^\d{4}-\d{2}-\d{2}$/.test(value);
 

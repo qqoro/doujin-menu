@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { getLocalTimeZone, today } from "@internationalized/date";
 import { log } from "@/lib/log";
 import * as api from "@/api";
 import { ipcRenderer } from "@/api";
@@ -27,6 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import DatePicker from "@/components/ui/date-picker/date-picker.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -251,6 +253,7 @@ const unifiedResultsRef = ref<InstanceType<typeof UnifiedResults> | null>(null);
 
 /** EX가 켜졌을 때의 날짜 이동 입력값 (YYYY-MM-DD) */
 const seekDate = ref("");
+const todayDate = today(getLocalTimeZone()).toString();
 
 /** 구독 피드 재조회 트리거. 폴링 결과가 오거나 수동 새로고침을 하면 올린다 */
 const subscriptionKey = ref(1);
@@ -1929,12 +1932,11 @@ useSearchPersistence(searchQuery, "downloader-search-query");
       <!-- EX가 켜지면 EX의 날짜 이동을 쓴다. 건수가 어림값이라 N번째 이동과 구간이 없다 -->
       <template v-if="isUnified" #status>
         <div class="flex items-center gap-1">
-          <Input
+          <DatePicker
             v-model="seekDate"
-            type="date"
+            :max="todayDate"
             class="h-8 w-40"
             aria-label="이동할 날짜"
-            @keyup.enter="handleSeek"
           />
           <Button
             variant="outline"

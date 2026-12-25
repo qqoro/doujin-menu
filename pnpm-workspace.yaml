@@ -10,3 +10,6 @@ allowBuilds:
   better-sqlite3: false
   esbuild: false
   vue-demi: false
+
+overrides:
+  '@internationalized/date': ^3.12.4
