@@ -8,7 +8,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_REMOTE, IS_TOUCH_BROWSER } from "@/lib/runtime";
 import { useViewerStore } from "@/store/viewerStore";
 import { Icon } from "@iconify/vue";
 import { storeToRefs } from "pinia";
@@ -58,7 +58,7 @@ const maximizeToggleWindow = () => ipcRenderer.send("maximize-toggle-window");
           </TooltipTrigger>
           <TooltipContent>
             <p v-if="isNewWindow" class="flex items-center gap-1">
-              창 닫기 <kbd>Esc</kbd>
+              {{ IS_REMOTE ? "탭 닫기" : "창 닫기" }} <kbd>Esc</kbd>
             </p>
             <p v-else class="flex items-center gap-1">
               {{ isGallery ? "돌아가기" : "라이브러리로 돌아가기" }}
@@ -129,8 +129,8 @@ const maximizeToggleWindow = () => ipcRenderer.send("maximize-toggle-window");
             <p class="flex items-center gap-1">이전 책 <kbd>[</kbd></p>
           </TooltipContent>
         </Tooltip>
-        <!-- 휴대폰은 하단 칩 바의 ▶를 쓴다 -->
-        <Tooltip v-if="!IS_REMOTE">
+        <!-- 터치 기기는 하단 칩 바의 ▶를 쓴다 -->
+        <Tooltip v-if="!IS_TOUCH_BROWSER">
           <TooltipTrigger as-child>
             <Button
               variant="ghost"
@@ -219,7 +219,7 @@ const maximizeToggleWindow = () => ipcRenderer.send("maximize-toggle-window");
         </Tooltip>
         <!-- 새 창 모드일 때 윈도우 타이틀바 스타일 창 제어 버튼 -->
         <div
-          v-if="isNewWindow"
+          v-if="isNewWindow && !IS_REMOTE"
           class="border-background/25 ml-1 flex items-stretch border-l"
           style="-webkit-app-region: no-drag"
         >

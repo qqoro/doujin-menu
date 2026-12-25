@@ -7,6 +7,13 @@ export const IS_REMOTE: boolean =
   typeof (window as { require?: unknown }).require !== "function";
 
 /**
+ * 터치가 주 입력인 브라우저(휴대폰·태블릿)인지. 키보드와 마우스 호버가 없다고 본다.
+ * 브라우저로 접속한 PC는 false이고, 터치스크린 노트북도 주 입력이 마우스라 false다.
+ */
+export const IS_TOUCH_BROWSER: boolean =
+  IS_REMOTE && window.matchMedia?.("(pointer: coarse)").matches === true;
+
+/**
  * 이 화면이 PC가 따로 없는 서버에 붙어 있는지. IS_REMOTE일 때만 true가 될 수 있다.
  * 폴더 선택 창을 띄울 PC가 없으므로 경로를 글자로 받고, 연결 코드 대신 비밀번호로 들어온다.
  * 앱이 뜨기 전에 loadRuntimeMode가 한 번 정한다.

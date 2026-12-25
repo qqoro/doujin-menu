@@ -15,7 +15,7 @@ import BookCardMenuButton from "./parts/BookCardMenuButton.vue";
 import CoverCardShell from "./parts/CoverCardShell.vue";
 import CreditsLine from "./parts/CreditsLine.vue";
 import MetaLine from "./parts/MetaLine.vue";
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_TOUCH_BROWSER } from "@/lib/runtime";
 
 const props = defineProps<{
   book: Book;
@@ -176,7 +176,7 @@ const isTagsExpanded = ref(false);
             <Icon icon="solar:info-circle-bold-duotone" class="h-4 w-4" />
           </Button>
           <Button
-            v-if="!IS_REMOTE"
+            v-if="!IS_TOUCH_BROWSER"
             size="icon-sm"
             variant="secondary"
             title="새 창으로 열기"

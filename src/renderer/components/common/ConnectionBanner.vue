@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useConnectionBanner } from "@/composables/useWebConnection";
+import { IS_SERVER } from "@/lib/runtime";
 import { Icon } from "@iconify/vue";
 
 const visible = useConnectionBanner();
@@ -15,6 +16,9 @@ const visible = useConnectionBanner();
       icon="solar:refresh-bold-duotone"
       class="size-4 shrink-0 animate-spin"
     />
-    <span class="min-w-0">PC 앱과 연결이 끊겼습니다. 다시 연결하는 중…</span>
+    <span class="min-w-0">
+      {{ IS_SERVER ? "서버와" : "PC 앱과" }} 연결이 끊겼습니다. 다시 연결하는
+      중…
+    </span>
   </div>
 </template>

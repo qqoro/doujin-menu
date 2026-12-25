@@ -1,5 +1,5 @@
 import { toMediaUrl } from "./mediaUrl";
-import { IS_REMOTE } from "./runtime";
+import { IS_REMOTE, IS_TOUCH_BROWSER } from "./runtime";
 /** 책 카드의 순수 계산. `BookCard`와 `BookRowCard`가 같은 결과를 내도록 공유한다 */
 
 import type { Book } from "../../types/ipc";
@@ -154,6 +154,7 @@ export const buildBookMenuItems = (
   flags: BookMenuFlags,
   actions: Partial<BookMenuActions>,
   web: boolean = IS_REMOTE,
+  canOpenNewWindow: boolean = !IS_TOUCH_BROWSER,
 ): BookMenuItem[] => {
   type Candidate = { action?: () => void; item: Omit<BookMenuItem, "action"> };
 
@@ -177,7 +178,7 @@ export const buildBookMenuItems = (
       },
     },
     {
-      action: web ? undefined : actions.newWindow,
+      action: canOpenNewWindow ? actions.newWindow : undefined,
       item: {
         key: "new-window",
         icon: "solar:square-top-down-bold-duotone",

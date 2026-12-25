@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useQueryAndParams } from "@/composables/useQueryAndParams";
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_TOUCH_BROWSER } from "@/lib/runtime";
 import { Icon } from "@iconify/vue";
 import { useMediaQuery } from "@vueuse/core";
 import PageHeader from "../layout/PageHeader.vue";
@@ -37,8 +37,10 @@ const TAB_ALIAS: Record<string, string> = {
   etc: "about",
 };
 
-// 휴대폰에는 키보드가 없어 단축키 탭을 두지 않는다
-const HIDDEN_TABS_ON_WEB: readonly string[] = IS_REMOTE ? ["keybindings"] : [];
+// 터치 기기에는 키보드가 없어 단축키 탭을 두지 않는다
+const HIDDEN_TABS_ON_WEB: readonly string[] = IS_TOUCH_BROWSER
+  ? ["keybindings"]
+  : [];
 
 const normalizeTab = (v: string): string => {
   if (TAB_ALIAS[v]) return TAB_ALIAS[v];
@@ -122,7 +124,7 @@ onMounted(() => {
                 뷰어
               </TabsTrigger>
               <TabsTrigger
-                v-if="!IS_REMOTE"
+                v-if="!IS_TOUCH_BROWSER"
                 value="keybindings"
                 class="shrink-0 justify-start px-3 py-2"
               >
@@ -171,7 +173,11 @@ onMounted(() => {
             <ViewerTab />
           </TabsContent>
 
-          <TabsContent v-if="!IS_REMOTE" value="keybindings" class="mt-0">
+          <TabsContent
+            v-if="!IS_TOUCH_BROWSER"
+            value="keybindings"
+            class="mt-0"
+          >
             <KeybindingSettings />
           </TabsContent>
 

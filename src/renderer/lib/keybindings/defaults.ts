@@ -379,3 +379,10 @@ export const defaultActions: ActionDefinition[] = [
     defaultKeys: ["Ctrl+w"],
   },
 ];
+
+/** Electron 창을 다루는 액션. 브라우저에서는 눌러도 할 일이 없어 설정 목록에서 뺀다 */
+export const DESKTOP_ONLY_ACTION_IDS: ReadonlySet<string> = new Set([
+  "library:quit-app",
+  "layout:minimize",
+  "global:close-window",
+]);

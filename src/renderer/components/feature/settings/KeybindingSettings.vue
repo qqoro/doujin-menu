@@ -7,6 +7,8 @@ import {
   isModifierOnly,
 } from "@/lib/keybindings/utils";
 import type { KeybindingContext } from "@/lib/keybindings/types";
+import { DESKTOP_ONLY_ACTION_IDS } from "@/lib/keybindings/defaults";
+import { IS_REMOTE } from "@/lib/runtime";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -64,6 +66,7 @@ const filteredGroups = computed(() => {
     .map((context) => {
       const bindings = store.resolvedBindings.filter((b) => {
         if (b.context !== context) return false;
+        if (IS_REMOTE && DESKTOP_ONLY_ACTION_IDS.has(b.id)) return false;
         if (!query) return true;
         return b.description.toLowerCase().includes(query);
       });

@@ -41,7 +41,7 @@ import { useWakeLock } from "@/composables/useWakeLock";
 import { useWindowEvent } from "@/composables/useWindowEvent";
 import { readLastInterval, writeLastInterval } from "@/lib/autoPlayPrefs";
 import { pagesToPreload } from "@/lib/remotePage";
-import { IS_REMOTE, IS_SERVER } from "@/lib/runtime";
+import { IS_REMOTE, IS_SERVER, IS_TOUCH_BROWSER } from "@/lib/runtime";
 import { hasOpenDialog } from "@/lib/utils";
 import { classifyTap } from "@/lib/viewerTouch";
 import { useUiStore } from "@/store/uiStore";
@@ -966,10 +966,10 @@ useKeybindings(
       </div>
     </div>
 
-    <!-- 자동 넘김 칩 (휴대폰 브라우저 전용, Ctrl+1~9 대신) -->
+    <!-- 자동 넘김 칩 (터치 기기 전용, Ctrl+1~9 대신) -->
     <Transition name="fade">
       <div
-        v-if="showControls && IS_REMOTE"
+        v-if="showControls && IS_TOUCH_BROWSER"
         data-viewer-controls
         class="bg-muted-foreground/65 supports-[backdrop-filter]:bg-muted-foreground/55 fixed right-0 bottom-[calc(3rem+env(safe-area-inset-bottom))] left-0 z-50 flex h-11 items-center justify-center gap-1 overflow-x-auto border-b border-white/10 px-2 backdrop-blur-sm"
       >
@@ -1115,7 +1115,7 @@ useKeybindings(
           </TooltipProvider>
           <ViewerSettingsPopover v-model:open="openSetting" />
           <ViewerHelpDialog
-            v-if="!IS_REMOTE"
+            v-if="!IS_TOUCH_BROWSER"
             @update:open="isHelpOpen = $event"
           >
             <Button

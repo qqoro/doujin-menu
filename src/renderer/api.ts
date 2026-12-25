@@ -2,7 +2,7 @@ import { log } from "@/lib/log";
 import { webConnected } from "@/composables/useWebConnection";
 import { createClientId } from "@/lib/clientId";
 import { toCloneable } from "@/lib/ipcSafe";
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_REMOTE, IS_TOUCH_BROWSER } from "@/lib/runtime";
 import { createWebFullscreen } from "@/lib/webFullscreen";
 import { createWebIpcRenderer } from "@/lib/webIpc";
 import type {
@@ -40,6 +40,19 @@ const rawIpcRenderer: TypedIpcRenderer = IS_REMOTE
       navigate: (path) => {
         window.location.hash = `#${path}`;
       },
+      // noopener를 주면 새 탭이 자기가 열린 탭인지 알 수 없고 스스로 닫지도 못한다
+      ...(IS_TOUCH_BROWSER
+        ? {}
+        : {
+            openTab: (path: string) => {
+              window.open(
+                `${location.pathname}${location.search}#${path}`,
+                "_blank",
+              );
+            },
+            isOpenedTab: () => window.opener !== null,
+            closeTab: () => window.close(),
+          }),
       fullscreen: createWebFullscreen(document),
       onReconnect: () => window.dispatchEvent(new Event(WEB_RECONNECTED_EVENT)),
       onUnauthorized: () =>

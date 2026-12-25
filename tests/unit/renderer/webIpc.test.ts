@@ -114,6 +114,32 @@ describe("createWebIpcRenderer", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("새 탭을 열 수 있으면 새 창 요청을 새 탭으로 열고, 그 탭은 스스로 닫는다", async () => {
+    const openTab = vi.fn();
+    const closeTab = vi.fn();
+    const ipc = createWebIpcRenderer({
+      fetch: fetchMock as unknown as typeof fetch,
+      EventSource: FakeEventSource as unknown as new (
+        url: string,
+      ) => EventSource,
+      clientId: "c1",
+      openUrl,
+      navigate,
+      openTab,
+      isOpenedTab: () => true,
+      closeTab,
+    });
+
+    ipc.send("open-new-window", "/viewer/3");
+    ipc.send("close-current-window");
+
+    expect(openTab).toHaveBeenCalledWith("/viewer/3");
+    expect(navigate).not.toHaveBeenCalled();
+    expect(closeTab).toHaveBeenCalled();
+    await expect(ipc.invoke("is-new-window")).resolves.toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("전체 화면 채널은 서버에 보내지 않고 브라우저 전체 화면으로 처리한다", async () => {
     const fullscreen = {
       isActive: vi.fn(() => true),

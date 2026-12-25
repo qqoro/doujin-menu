@@ -169,8 +169,25 @@ describe("buildBookMenuItems", () => {
       { ...FLAGS, hasExternalViewer: true },
       ACTIONS,
       true,
+      false,
     ).map((item) => item.key);
     expect(keys).toEqual(["favorite", "info", "rescan", "delete"]);
+  });
+
+  it("PC 브라우저에서는 새 창 항목이 남는다", () => {
+    const keys = buildBookMenuItems(
+      { ...FLAGS, hasExternalViewer: true },
+      ACTIONS,
+      true,
+      true,
+    ).map((item) => item.key);
+    expect(keys).toEqual([
+      "favorite",
+      "new-window",
+      "info",
+      "rescan",
+      "delete",
+    ]);
   });
 
   it("외부 뷰어 경로가 없으면 그 항목을 빼고 여섯 개", () => {

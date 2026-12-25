@@ -7,7 +7,7 @@ import { buildBookMetaLine } from "@/lib/bookCard";
 import type { MetaField } from "@/lib/cardLayout";
 import { searchTerm } from "@/lib/searchQuery";
 import { tagSearchTerm } from "@/lib/tagBadge";
-import { IS_REMOTE } from "@/lib/runtime";
+import { IS_TOUCH_BROWSER } from "@/lib/runtime";
 import { Icon } from "@iconify/vue";
 import { computed, getCurrentInstance } from "vue";
 import type { Book } from "../../../types/ipc";
@@ -168,7 +168,11 @@ const handleClick = (event: MouseEvent) => {
               <Icon icon="solar:info-circle-bold-duotone" class="h-4 w-4" />
               책 정보
             </Button>
-            <Button v-if="!IS_REMOTE" size="sm" @click.stop="openInNewWindow">
+            <Button
+              v-if="!IS_TOUCH_BROWSER"
+              size="sm"
+              @click.stop="openInNewWindow"
+            >
               <Icon icon="solar:square-top-down-bold-duotone" class="h-4 w-4" />
               새 창
             </Button>
